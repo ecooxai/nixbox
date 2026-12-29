@@ -65,7 +65,9 @@ static char *normal(char *d, char *from, const char *p) {  // appends p to the t
     }
     *d = 0; return d;
 }
-static const char *const host_dev[] = { "null", "zero", "full", "random", "urandom", "tty", "ptmx", "pts", "kgsl-3d0", "dma_heap", "ashmem", 0 };
+static const char *const host_dev[] = { "null", "zero", "full", "random", "urandom", "tty", "ptmx", "pts", "kgsl-3d0", "mali0", "dma_heap", "ashmem", "__properties__", 0 };
+// Device-owned Android trees that the vendor graphics bridge reads in place, never copies into the rootfs.
+static const char *const host_android[] = { "/system", "/system_ext", "/product", "/vendor", "/odm", "/apex", "/linkerconfig", 0 };
 const char *host_path(char *out, int *dirfd, const char *path) {
     const char *r; if (!path || !*path) return path;
     if (strlen(path) >= PATHLEN - 200) return 0;
@@ -92,6 +94,7 @@ const char *host_path(char *out, int *dirfd, const char *path) {
     }
     if ((r = inside(path, "/sys/fs/cgroup"))) { char *e = put(put(out, S.root), CGROUPS); normal(e, e, r); return out; }
     if (inside(path, "/sys") && !climbs(path, 0)) return path;
+    if (!climbs(path, 0)) for (int i = 0; host_android[i]; i++) if (inside(path, host_android[i])) return path;
     if ((r = after(path, "/dev/"))) {
         for (int i = 0; host_dev[i]; i++) if (inside(r, host_dev[i])) return path;
         if (after(r, "fd/") || streq(r, "fd")) { put(put(out, "/proc/self/fd"), r + 2); return out; }

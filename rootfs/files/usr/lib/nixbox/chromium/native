@@ -1,0 +1,13 @@
+# NixBox writes this file for the chosen GPU driver. Remove this line and the file is yours.
+# Native Vulkan on the phone's Mali GPU (experimental). WebGPU and ANGLE both use Vulkan.
+--enable-unsafe-webgpu
+--enable-features=Vulkan,DefaultANGLEVulkan,VulkanFromANGLE
+--use-angle=vulkan
+--ignore-gpu-blocklist
+--ozone-platform=x11
+--touch-events=enabled
+# Room for the shaders of big WebGPU games: 80 MB for one of them, Chromium keeps 6
+--gpu-disk-cache-size-kb=262144
+# Android lets no app make namespaces or seccomp filters of its own, which Chromium's sandbox is made of
+--no-sandbox
+--test-type

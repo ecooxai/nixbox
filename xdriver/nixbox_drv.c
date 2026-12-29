@@ -198,7 +198,13 @@ static PixmapPtr from_fds(ScreenPtr s, CARD8 n, const int *fds, CARD16 w, CARD16
     s->ModifyPixmapHeader(p, w, h, depth, bpp, strides[0], m + offsets[0]); *imp(p) = (struct imported){ m, size, fd }; return p;
 }
 static int fds_from(ScreenPtr s, PixmapPtr p, int *fds, uint32_t *strides, uint32_t *offsets, uint64_t *mod) { if (!imp(p)->map) return 0; fds[0] = fcntl(imp(p)->fd, F_DUPFD_CLOEXEC, 0); strides[0] = p->devKind; offsets[0] = (char *)p->devPrivate.ptr - (char *)imp(p)->map; *mod = 0; return 1; }
-static int open_client(ClientPtr c, ScreenPtr s, RRProviderPtr r, int *fd) { int f = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC); if (f < 0) return BadAlloc; *fd = f; return Success; }
+static int open_client(ClientPtr c, ScreenPtr s, RRProviderPtr r, int *fd) {
+    // DRI3 wants a device fd, not a particular kernel driver: keep kgsl first for Snapdragon, then Mali and DRM,
+    // and /dev/null as the discovery-only token when the X server owns no render node.
+    static const char *const devs[] = { "/dev/kgsl-3d0", "/dev/mali0", "/dev/dri/renderD128", "/dev/null", 0 };
+    for (int i = 0; devs[i]; i++) { int f = open(devs[i], O_RDWR | O_CLOEXEC); if (f >= 0) { *fd = f; return Success; } }
+    return BadAlloc;
+}
 static int formats(ScreenPtr s, CARD32 *n, CARD32 **f) { *n = 0; *f = 0; return TRUE; }
 static int modifiers(ScreenPtr s, uint32_t f, uint32_t *n, uint64_t **m) { *n = 1; *m = calloc(1, sizeof **m); return TRUE; }
 static int drawable_modifiers(DrawablePtr d, uint32_t f, uint32_t *n, uint64_t **m) { return modifiers(d->pScreen, f, n, m); }

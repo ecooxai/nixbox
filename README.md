@@ -33,6 +33,8 @@ NixBox stands on the work of others:
 - [iDroid](https://github.com/tiann/iDroid) runs iOS on Android, and gave PocketNT its idea.
 - [Arch Linux ARM](https://archlinuxarm.org) and [Arch Linux](https://archlinux.org): the system inside, and every program `pkg` installs.
 - [Mesa](https://mesa3d.org), with Turnip and zink: the GPU driver, with [our changes](rootfs/mesa.patch). [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) and [libepoxy](https://github.com/anholt/libepoxy): the GPU on other phones.
+- [libhybris](https://github.com/libhybris/libhybris), [sysvk](https://github.com/xMeM/sysvk), and the [Vulkan WSI layer](https://github.com/ginkage/vulkan-wsi-layer) / [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers): the experimental rootless Mali Vulkan bridge. See [vulkan/THIRD_PARTY_NOTICES.md](vulkan/THIRD_PARTY_NOTICES.md).
+- [Tensor G1 PRoot GPU experiment](https://github.com/RandomCoderOrg/mesa-gfxstream/tree/tensor-g1): several of the libhybris and Vulkan WSI workarounds reused for Mali.
 - [X.Org](https://www.x.org), [systemd](https://systemd.io), [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/), [OpenSSH](https://www.openssh.com) and [Chromium](https://www.chromium.org): the desktop, services, sound, SSH and browser.
 - [Zstandard](https://github.com/facebook/zstd) unpacks Linux on the phone, and [Aurora](https://github.com/ecooxai/aurora-wm) is the desktop.
 
@@ -51,6 +53,7 @@ Each has its own license.
 |---|---|---|
 | Snapdragon (Adreno) | Turnip | everything: Vulkan, OpenGL, WebGL, WebGPU, directly on the GPU |
 | Others (Mali, Xclipse, PowerVR …) | VirGL, through Android's own OpenGL driver | OpenGL and WebGL; no Vulkan, no WebGPU |
+| Mali (experimental, manual choice) | Native Vulkan, through `sysvk` + libhybris + WSI layer | Vulkan only in the tested setup; OpenGL via zink currently fails on Exynos 1280, so use VirGL for OpenGL |
 | GPU not usable | processor only | OpenGL and WebGL drawn by the processor, slow |
 
 NixBox chooses by itself and falls back when a driver does not start; Advanced lets you choose. **Only Snapdragon is really supported today.** VirGL has been
@@ -97,6 +100,7 @@ They are Arch's own packages, put into `~/.local/pkg`.
 | `core/` | loads Linux programs and answers the system calls Android forbids; cgroups, System V memory, hardware information |
 | `xdriver/`, `app/` | the X driver and the Android side: screen, touch, sound, cameras, clipboard, start page, updates |
 | `gpu/` | the VirGL server for phones without Adreno |
+| `vulkan/` | the experimental native Mali Vulkan bridge (`sysvk` + libhybris + WSI layer) |
 | `rootfs/` | the Linux image and our changes to Mesa (`mesa.patch`) |
 
 The desktop is [Aurora](https://github.com/ecooxai/aurora-wm).
@@ -105,6 +109,7 @@ The desktop is [Aurora](https://github.com/ecooxai/aurora-wm).
 
     ./core/build.sh                 the loader and system call layer
     ./gpu/build.sh                  the VirGL server
+    ./vulkan/build.sh               patched libhybris + sysvk + Vulkan WSI layer (Mali experimental)
     ./rootfs/mesa.sh                Mesa with our changes
     ./xdriver/build.sh              the X driver
     ./rootfs/build.sh               packages (rootfs/packages.txt)

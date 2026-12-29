@@ -37,17 +37,22 @@ final class Phone {
             for (String n : names) if (type.toLowerCase(Locale.ROOT).startsWith(n)) { long v = number(z + "/temp"); if (v > 1000 && v < 150000) top = Math.max(top, (int) (v / 1000)); } } return top;
     }
 
-    /** kgsl: Linux drives a Qualcomm GPU itself. virgl: Android's OpenGL draws for Linux. cpu: neither works. */
+    /** kgsl: Linux drives a Qualcomm GPU itself. virgl: Android's OpenGL draws for Linux. native: Android's Mali Vulkan driver (experimental). cpu: software rendering. */
     static String gpu(Context c) {
-        String want = Settings.of(c).getString("gpu", "auto"); return want.equals("cpu") || want.equals("virgl") && has(c, want) || want.equals("kgsl") && has(c, want) ? want : best(c);
+        String want = Settings.of(c).getString("gpu", "auto");
+        if (want.equals("cpu")) return want;
+        if (want.equals("kgsl") || want.equals("virgl") || want.equals("native")) return has(c, want) ? want : best(c);
+        return best(c);
     }
-    /** What this phone does best: its own Snapdragon driver, or Android's OpenGL, and the CPU only if neither works. */
+    /** What this phone does best: its own Snapdragon driver, or Android's OpenGL, and the CPU only if neither works. Native Vulkan stays manual while experimental. */
     static String best(Context c) { return has(c, "kgsl") ? "kgsl" : has(c, "virgl") ? "virgl" : "cpu"; }
     static boolean has(Context c, String driver) {
-        if (driver.equals("virgl")) return !androidGpu(c).isEmpty(); if (!driver.equals("kgsl")) return true;
-        try (RandomAccessFile f = new RandomAccessFile("/dev/kgsl-3d0", "rw")) { return true; } catch (IOException e) { return false; }
+        if (driver.equals("virgl")) return !androidGpu(c).isEmpty();
+        if (driver.equals("native")) { try (RandomAccessFile f = new RandomAccessFile("/dev/mali0", "rw")) { return true; } catch (IOException | SecurityException e) { return false; } }
+        if (!driver.equals("kgsl")) return true;
+        try (RandomAccessFile f = new RandomAccessFile("/dev/kgsl-3d0", "rw")) { return true; } catch (IOException | SecurityException e) { return false; }
     }
-    static String driverName(String driver) { return driver.equals("kgsl") ? "Snapdragon (Turnip)" : driver.equals("virgl") ? "VirGL" : "None"; }
+    static String driverName(String driver) { return driver.equals("kgsl") ? "Snapdragon (Turnip)" : driver.equals("virgl") ? "VirGL" : driver.equals("native") ? "Native Vulkan (Mali, experimental)" : "Software (CPU)"; }
     private static String android;
     /** The name Android's OpenGL ES 3 driver gives itself, or "". Asked in a process of its own: a bad driver ends only that. */
     static synchronized String androidGpu(Context c) {

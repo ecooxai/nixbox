@@ -1,0 +1,47 @@
+--- a/hybris/common/hooks.c
++++ b/hybris/common/hooks.c
+@@ -2396,6 +2396,8 @@
+ extern void __cxa_finalize(void * d);
+ extern int __cxa_thread_atexit(void (*dtor)(void *), void *obj,
+                                void *dso_symbol);
++extern int __cxa_thread_atexit_impl(void (*dtor)(void *), void *obj,
++                               void *dso_symbol);
+ 
+ struct open_redirect {
+     const char *from;
+@@ -3301,6 +3303,7 @@
+     HOOK_DIRECT_NO_DEBUG(__cxa_atexit),
+     HOOK_DIRECT_NO_DEBUG(__cxa_finalize),
+     HOOK_INDIRECT(__cxa_thread_atexit),
++    HOOK_DIRECT_NO_DEBUG(__cxa_thread_atexit_impl),
+     /* sys/prctl.h */
+     HOOK_INDIRECT(prctl),
+     /* stdio_ext.h */
+@@ -3352,6 +3355,27 @@
+     HOOK_DIRECT(uselocale),
+     HOOK_DIRECT(localeconv),
+     HOOK_DIRECT(setlocale),
++    /* bionic's versions read the Bionic TLS slot (TPIDR_EL0 - 8), which does not exist on glibc threads */
++    HOOK_DIRECT_NO_DEBUG(__ctype_get_mb_cur_max),
++    HOOK_DIRECT_NO_DEBUG(strerror_l),
++    /* use glibc's locale objects consistently for character and wide-character conversions */
++    HOOK_DIRECT_NO_DEBUG(mbrtowc),
++    HOOK_DIRECT_NO_DEBUG(mbrlen),
++    HOOK_DIRECT_NO_DEBUG(mbtowc),
++    HOOK_DIRECT_NO_DEBUG(mbsrtowcs),
++    HOOK_DIRECT_NO_DEBUG(mbsnrtowcs),
++    HOOK_DIRECT_NO_DEBUG(wcsnrtombs),
++    HOOK_DIRECT_NO_DEBUG(wcrtomb),
++    HOOK_DIRECT_NO_DEBUG(wcsrtombs),
++    HOOK_DIRECT_NO_DEBUG(wcscoll_l),
++    HOOK_DIRECT_NO_DEBUG(wcsxfrm_l),
++    HOOK_DIRECT_NO_DEBUG(wcstod),
++    HOOK_DIRECT_NO_DEBUG(wcstof),
++    HOOK_DIRECT_NO_DEBUG(wcstold),
++    HOOK_DIRECT_NO_DEBUG(wcstol),
++    HOOK_DIRECT_NO_DEBUG(wcstoll),
++    HOOK_DIRECT_NO_DEBUG(wcstoul),
++    HOOK_DIRECT_NO_DEBUG(wcstoull),
+     /* sys/mman.h */
+ #if defined(LP64)
+     HOOK_DIRECT(mmap),
