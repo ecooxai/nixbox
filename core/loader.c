@@ -27,13 +27,15 @@ struct image { u64 base, entry, phdr; int phnum; char interp[256]; };
 static void map_elf(const char *host, struct image *im) {
     long fd = SC(__NR_openat, AT_FDCWD, host, O_RDONLY | O_CLOEXEC);
     if (fd < 0) { logline("cannot open", host, fd); die("exec", fd); }
-    struct elf64_hdr h; struct elf64_phdr ph[64];
-    if (SC(__NR_pread64, fd, &h, sizeof h, 0) != sizeof h || h.e_phnum > 64) die("bad ELF header", 0);
-    SC(__NR_pread64, fd, ph, h.e_phnum * sizeof *ph, h.e_phoff);
+    char top[2048] __attribute__((aligned(16))); struct elf64_hdr h; struct elf64_phdr ph[64];      // one read has all of it for nearly every program
+    long got = SC(__NR_pread64, fd, top, sizeof top, 0); if (got < (long)sizeof h) die("bad ELF header", 0);
+    memcpy(&h, top, sizeof h); if (h.e_phnum > 64) die("bad ELF header", 0);
+#define PART(to, len, off) if ((u64)(off) <= got && (u64)(len) <= got - (u64)(off)) memcpy(to, top + (off), len); else SC(__NR_pread64, fd, to, len, off)
+    PART(ph, h.e_phnum * sizeof *ph, h.e_phoff);
     u64 lo = ~0ul, hi = 0, align = PG; im->interp[0] = 0;
     for (int i = 0; i < h.e_phnum; i++) {
         if (ph[i].p_type == PT_INTERP && ph[i].p_filesz < sizeof im->interp) {
-            SC(__NR_pread64, fd, im->interp, ph[i].p_filesz, ph[i].p_offset); im->interp[ph[i].p_filesz] = 0;
+            PART(im->interp, ph[i].p_filesz, ph[i].p_offset); im->interp[ph[i].p_filesz] = 0;
         }
         if (ph[i].p_type != PT_LOAD) continue;
         if (DOWN(ph[i].p_vaddr) < lo) lo = DOWN(ph[i].p_vaddr);
@@ -42,11 +44,11 @@ static void map_elf(const char *host, struct image *im) {
     }
     u64 bias = 0;
     if (h.e_type == ET_DYN) {
-        long r = SC(__NR_mmap, 0, hi - lo + align, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+        u64 more = align > PG ? align : 0; long r = SC(__NR_mmap, 0, hi - lo + more, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (r < 0 && r > -4096) die("no address space", r);
         u64 at = (r + align - 1) & ~(align - 1);
         if (at > (u64)r) SC(__NR_munmap, r, at - r);
-        if (r + align > at) SC(__NR_munmap, at + (hi - lo), r + align - at);
+        if (r + more > at) SC(__NR_munmap, at + (hi - lo), r + more - at);
         bias = at - lo;
     }
     im->phdr = 0;
@@ -70,7 +72,7 @@ static void map_elf(const char *host, struct image *im) {
     im->base = bias; im->entry = bias + h.e_entry; im->phnum = h.e_phnum;
 }
 
-// NIXBOX=<9 digits>:x7:<appuid>:<filtered>:<debug>:<signal mask, high and low half>:<root>\n<guest exe>\n<host exe>
+// NIXBOX=<9 digits>:x7:<appuid>:<filtered>:<debug>:<signal mask, high and low half>:<root>\n<guest exe>\n<host exe>\n<real root>
 void write_ids(void) {
     char *p = S.envids; if (!p) return;
     for (int i = 0; i < IDS; i++) { u32 v = S.id[i]; for (int k = 9; k--;) { p[k] = '0' + v % 10; v /= 10; } p += 10; }
@@ -87,10 +89,10 @@ __attribute__((noreturn)) void start(u64 *sp) {
     int argc = *sp; char **argv = (char **)(sp + 1), **envp = argv + argc + 1, **e = envp, *mine = 0;
     int envc = 0; for (; *e; e++) { if (after(*e, "NIXBOX=") && !mine) mine = *e; envc++; }
     struct { u64 k, v; } *aux = (void *)(e + 1);
-    long n = SC(__NR_readlinkat, AT_FDCWD, "/proc/self/exe", S.loader, sizeof S.loader - 1); if (n > 0) S.loader[n] = 0;
-    S.appuid = SC(__NR_getuid);       // a first start; later ones are told, since this traps then
     if (!mine) {
         // nixbox ROOT UID DIR PROGRAM [ARGUMENTS]: from Android
+        long n = SC(__NR_readlinkat, AT_FDCWD, "/proc/self/exe", S.loader, sizeof S.loader - 1); if (n > 0) S.loader[n] = 0;
+        S.appuid = SC(__NR_getuid);
         // Java starts programs with every signal blocked and some ignored; Linux begins with none
         u64 none = 0; SC(__NR_rt_sigprocmask, 2 /* set */, &none, 0, 8);
         for (int i = 1; i < 32; i++) { u64 k[4] = { 0 }; if (i != 9 && i != 19) SC(__NR_rt_sigaction, i, k, 0, 8); }
@@ -108,8 +110,9 @@ __attribute__((noreturn)) void start(u64 *sp) {
     for (int i = 0; i < IDS; i++) { S.id[i] = getnum(&p); p++; }
     S.appuid = getnum(&p); p++; int filtered = getnum(&p); p++; S.debug = getnum(&p); p++; u64 mask = getnum(&p) << 32; p++; mask |= getnum(&p); p++;
     char host[PATHLEN]; char *d = S.root; while (*p != '\n') *d++ = *p++; *d = 0; S.rootlen = d - S.root; p++;
-    d = S.exe; while (*p != '\n') *d++ = *p++; *d = 0; p++; put(host, p);
-    find_real_root();
+    d = S.exe; while (*p != '\n') *d++ = *p++; *d = 0; p++; d = host; while (*p != '\n') *d++ = *p++; *d = 0; p++;
+    S.reallen = put(S.real, p) - S.real;
+    for (int i = 0; aux[i].k; i++) if (aux[i].k == AT_EXECFN) put(S.loader, (char *)aux[i].v);     // the path that do_exec gave
     install_handler();
     if (!filtered) install_filter();
 

@@ -75,3 +75,28 @@ the move is tried three times, then the folder is copied, and the reason is show
 Beta 0.2.4: **the cause is known.** systemd makes the root folder read-only (0555), so the app may take nothing out of it: neither move the home folder nor delete the old system. 0.2.3 copied the folder and then failed at "cannot delete".
 The update code itself, run on the phone (f2fs, Android 16) as org.nixbox.dev on a small tree with these rights: the move of 0.2.2 is refused; 0.2.3 "cannot delete"; 0.2.4 passes, home kept, old system gone. tests/swap.sh now sets these rights: 7 of 7, and 0.2.3 fails it.
 Not run: a whole update with the 324 MB download; the phone's link gave 23 KB/s.
+
+## 2026-12-29: NixBox Beta 0.2.5, a faster core; Aurora v0.6.8
+
+A caught call costs about 1.5 µs, nearly all of it the kernel's signal; so the core now catches fewer calls and asks the kernel less in each.
+Asking for the signal mask and unblocking are no longer caught, clone3 is refused by the filter itself, and the owner of a file is remembered for a second instead of asking for its path each time.
+
+Old (0.2.4) and new core in turn, median of 9 rounds, x64 port of the core in the Android 16 emulator, ms:
+
+| Work | Old | New | |
+|---|---|---|---|
+| list a tree | 49 | 36 | -27% |
+| pack a tar | 175 | 131 | -25% |
+| start 60 programs, unpack, search, database, packages, delete, gawk, zstd | | | no change beyond the noise (6% or less) |
+
+Single calls on the host: fstat 4.4 to 2.0 µs, relative stat 4.8 to 2.9, mask query 1.57 to 0.26. **Starting a program is not faster**, though it makes fewer calls.
+
+| Check | Result |
+|---|---|
+| tests/owner.c, 2684 checks, as root and as nixbox | all pass: ARM64 (emulated, kernel 6.12.122), x64 host, Android emulator. The old core fails 18: wrong owner for some relative names |
+| The lite image in the emulated ARM64 machine | systemd "running", 46 units; ssh, sudo, systemd-run work |
+| tests/image.sh | full and lite pass, with Aurora v0.6.8 as released |
+| Not tested | on a phone: speed, desktop, Chromium, and how Aurora v0.6.8 looks. The phone was not connected |
+
+The first version of the memory was wrong on Android only: ext4 gives the number of a deleted file to the next one within one tick of its clock. tests/owner.c has this case.
+tests/image.sh lost its FAIL lines when its output went to a file, and mixed up names of libraries; both fixed. It needs root and says so now.

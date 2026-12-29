@@ -116,6 +116,7 @@ It needs Docker, clang 15, Android's public headers (AOSP) and a few system libr
 ## Test, on a phone
 
     sudo ./tests/image.sh ~/nixbox-work/image-full      the image, before it goes to a phone
+    tests/owner.c                                       compiled for ARM64 and run in the guest, as root and as nixbox: owners of files and signal masks
     ./tests/pointer.sh                                  no phone needed: the pointer stays visible while something draws beneath it
     ./tests/swap.sh                                     no phone needed: an update of Linux keeps the home folder, also when it is cut off
     export ADB="adb -s SERIAL"
