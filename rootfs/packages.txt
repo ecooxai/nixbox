@@ -5,5 +5,5 @@ pacman archlinuxarm-keyring ca-certificates sudo openssh iproute2 iputils curl h
 xorg-server xorg-xinit xorg-xrandr xorg-xinput xorg-xset xorg-setxkbmap xorg-xrdb xorg-xprop xorg-xdpyinfo xorg-xauth xdotool xclip xterm
 dbus xdg-utils ttf-dejavu noto-fonts-emoji adwaita-icon-theme
 # Graphics, sound, camera
-mesa xcb-util-keysyms libdisplay-info libatomic vulkan-icd-loader vulkan-tools mesa-utils pulseaudio pulseaudio-alsa alsa-utils libpulse v4l-utils
+mesa xcb-util-keysyms libdisplay-info libatomic vulkan-icd-loader vulkan-tools mesa-utils glmark2 vkmark pulseaudio pulseaudio-alsa alsa-utils libpulse v4l-utils
 # Browsers are not in the image: on the phone, pkg i firefox

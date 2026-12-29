@@ -1,0 +1,130 @@
+#!/bin/bash
+# Diagnostics for NixBox's experimental native Vulkan (Mali) graphics path.
+# Usage: nixbox-vulkan-diag [--bench]
+#   default: status, device/vendor files, bridge libraries and vulkaninfo --summary
+#            (plus glxinfo and a short vkcube when X11 is reachable)
+#   --bench: also runs vkmark and glmark2
+PREFIX=nixbox-vulkan-diag
+LOG=/var/log/nixbox/vulkan-diag.log
+if ! { mkdir -p /var/log/nixbox 2>/dev/null && touch "$LOG" 2>/dev/null; }; then
+    LOG=/tmp/nixbox-vulkan-diag.log
+    : > "$LOG"
+fi
+exec > >(tee -a "$LOG") 2>&1
+RUN=/usr/bin/nixbox-vulkan-run
+export VK_LOADER_DEBUG=${VK_LOADER_DEBUG:-warn,error}
+say() { echo "$PREFIX: $*"; }
+section() { echo; say "== $* =="; }
+
+section "status"
+say "date: $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+say "gpu-status: $(cat /run/nixbox/gpu-status 2>/dev/null || echo unavailable)"
+say "env: NIXBOX_GPU=${NIXBOX_GPU:-<unset>} NIXBOX_GPU_REQUESTED=${NIXBOX_GPU_REQUESTED:-<unset>} NIXBOX_VK_LEGACY_PROPS=${NIXBOX_VK_LEGACY_PROPS:-0} DISPLAY=${DISPLAY:-<unset>}"
+say "kernel: $(uname -a)"
+say "system: $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release 2>/dev/null | tr -d '\"')"
+say "last probe log: $(test -r /var/log/nixbox/vulkan-probe.log && echo /var/log/nixbox/vulkan-probe.log || echo unavailable)"
+say "this report: $LOG"
+
+section "device nodes"
+for p in /dev/mali0 /dev/kgsl-3d0 /dev/dma_heap/system-uncached /dev/dma_heap/system /dev/__properties__; do
+    if [ -e "$p" ]; then
+        say "ok $p ($(stat -c '%F mode=%a' "$p" 2>/dev/null))"
+    else
+        say "missing or inaccessible $p"
+    fi
+done
+if [ -d /dev/dma_heap ]; then
+    ls -l /dev/dma_heap 2>&1 | sed "s/^/$PREFIX:   /"
+fi
+
+section "device-owned Android trees (read in place, never copied)"
+for p in /system /system_ext /product /vendor /odm /apex /linkerconfig; do
+    if [ -d "$p" ]; then say "present $p"; else say "missing $p"; fi
+done
+
+section "Android Vulkan and GPU libraries"
+for d in /vendor/lib64/hw /odm/lib64/hw /system/lib64/hw /vendor/lib64 /system/lib64 /vendor/lib64/egl; do
+    [ -d "$d" ] || continue
+    found=0
+    for f in "$d"/vulkan*.so "$d"/libvulkan.so "$d"/libGLES_mali.so; do
+        [ -e "$f" ] || continue
+        found=1
+        say "present $f ($(stat -c '%s' "$f" 2>/dev/null) bytes)"
+    done
+    [ "$found" = 1 ] || say "no vulkan*/libvulkan/libGLES_mali in $d"
+done
+
+section "device build.prop values"
+for f in /system/build.prop /system_ext/build.prop /product/build.prop /vendor/build.prop /odm/etc/build.prop /odm/build.prop; do
+    if [ -r "$f" ]; then
+        out=$(grep -E '^(ro\.hardware(\.vulkan)?|ro\.board\.platform|ro\.product\.board|ro\.arch|ro\.build\.version\.sdk)=' "$f" 2>/dev/null)
+        if [ -n "$out" ]; then
+            say "$f:"
+            echo "$out" | sed "s/^/$PREFIX:   /"
+        else
+            say "$f: no matching properties"
+        fi
+    else
+        say "$f: not readable"
+    fi
+done
+
+section "bridge libraries and manifests"
+for f in \
+    /usr/lib/nixbox/vulkan/lib/libsysvk.so \
+    /usr/lib/nixbox/vulkan/lib/libhardware.so.2 \
+    /usr/lib/nixbox/vulkan/lib/libhybris-common.so.1 \
+    /usr/lib/nixbox/vulkan/lib/libhybris/linker/q.so \
+    /usr/lib/nixbox/vulkan/share/vulkan/icd.d/sysvk_icd.json \
+    /usr/share/vulkan/implicit_layer.d/VkLayer_window_system_integration.json \
+    /usr/share/vulkan/implicit_layer.d/libVkLayer_window_system_integration.so; do
+    if [ -e "$f" ]; then say "ok $f"; else say "MISSING $f"; fi
+done
+
+section "vulkaninfo --summary (native environment)"
+if command -v vulkaninfo >/dev/null; then
+    timeout 20 "$RUN" vulkaninfo --summary
+    say "vulkaninfo exit=$?"
+else
+    say "vulkaninfo is not installed"
+fi
+
+section "X11 presentation and OpenGL-over-Vulkan"
+if [ -S /tmp/.X11-unix/X0 ] && [ -n "${DISPLAY:-}" ]; then
+    say "X11 socket present; DISPLAY=$DISPLAY"
+    if command -v glxinfo >/dev/null; then
+        timeout 15 "$RUN" glxinfo -B
+        say "glxinfo exit=$?"
+    else
+        say "glxinfo is not installed"
+    fi
+    if command -v vkcube >/dev/null; then
+        say "running vkcube --c 120 (about two seconds at 60 Hz)"
+        timeout 25 "$RUN" vkcube --c 120
+        say "vkcube exit=$?"
+    else
+        say "vkcube is not installed"
+    fi
+    if [ "${1:-}" = "--bench" ]; then
+        if command -v vkmark >/dev/null; then
+            say "running vkmark"
+            timeout 40 "$RUN" vkmark
+            say "vkmark exit=$?"
+        else
+            say "vkmark is not installed"
+        fi
+        if command -v glmark2 >/dev/null; then
+            say "running glmark2 --validate"
+            timeout 40 "$RUN" glmark2 --validate
+            say "glmark2 exit=$?"
+        else
+            say "glmark2 is not installed"
+        fi
+    else
+        say "benchmarks skipped; run 'nixbox-vulkan-diag --bench' for vkmark and glmark2"
+    fi
+else
+    say "no X11 server on ${DISPLAY:-<unset>}; skipping windowed glxinfo/vkcube/vkmark/glmark2"
+    say "run 'nixbox-vulkan-diag --bench' inside the Linux desktop for the complete set"
+fi
+say "done; report saved to $LOG"

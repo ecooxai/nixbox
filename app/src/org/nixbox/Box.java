@@ -59,7 +59,7 @@ public class Box extends Service {
             for (String d : new String[] { "run/nixbox", "var/log/nixbox" }) new File(r, d).mkdirs();
             for (String f : new String[] { "speaker", "mic-wanted" }) { File p = new File(r + "/run/nixbox/" + f); if (!p.exists()) Os.mkfifo(p.getPath(), 0600); }
             for (String f : new String[] { "video0", "video1" }) new File(r + "/dev/" + f).createNewFile();
-            chip(r); Phone.batteryFiles(this, r); String gpu = Phone.gpu(this); if (gpu.equals("virgl")) virgl(r);
+            chip(r); Phone.batteryFiles(this, r); String gpu = Phone.gpu(this); Log.i(TAG, "gpu: requested=" + gpu); if (gpu.equals("virgl")) virgl(r);
             if (!Native.listen(r + "/run/nixbox/display")) throw new IOException("cannot listen for the desktop");
             Clip.start(getApplicationContext(), r);
             new Thread(() -> speaker(r), "speaker").start(); new Thread(() -> mic(r), "mic").start(); new Thread(() -> { for (;;) { SystemClock.sleep(10000); Phone.batteryFiles(this, r); } }, "battery").start(); new Thread(new Cameras(this, r), "cameras").start();

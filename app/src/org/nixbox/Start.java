@@ -37,11 +37,21 @@ public class Start extends Activity {
     private void enter(boolean update) { startActivity(new Intent(this, Main.class).putExtra("update", update)); finish(); overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out); }
 
     // ---- Live numbers ----
-    private void use() { String how = Phone.gpu(this); use = "Driver for Linux: " + (how.equals("cpu") ? "none, the CPU draws" : Phone.driverName(how) + (how.equals("kgsl") ? ", Vulkan and OpenGL" : ", OpenGL")); }
+    private static String field(String s, String k) { for (String p : s.split(" ")) if (p.startsWith(k + "=")) return p.substring(k.length() + 1); return ""; }
+    private void use() {
+        String how = Phone.gpu(this);
+        if (how.equals("native")) {
+            String st = Phone.read(Box.root(this) + "/run/nixbox/gpu-status"), resolved = field(st, "resolved"), fallback = field(st, "fallback");
+            String detail = st.replaceFirst("(?s).*detail=", "");
+            if (resolved.isEmpty()) use = "Driver for Linux: Native Vulkan (experimental), waiting for the Linux probe";
+            else if (resolved.equals("native")) use = "Driver for Linux: Native Vulkan on Mali" + (detail.isEmpty() ? "" : " · " + detail);
+            else use = "Driver for Linux: Native Vulkan unavailable · " + (fallback.equals("software") ? "software rendering (CPU)" : resolved) + (detail.isEmpty() ? "" : " · " + detail);
+        } else use = "Driver for Linux: " + (how.equals("cpu") ? "software rendering (CPU)" : Phone.driverName(how) + (how.equals("kgsl") ? ", Vulkan and OpenGL" : ", OpenGL"));
+    }
     private void watch() {
-        use(); String name = Phone.gpuName(this), best = Phone.best(this); boolean kgsl = Phone.has(this, "kgsl"), virgl = Phone.has(this, "virgl"); ui.post(() -> drivers(best, kgsl, virgl));
+        use(); String name = Phone.gpuName(this), best = Phone.best(this); boolean kgsl = Phone.has(this, "kgsl"), virgl = Phone.has(this, "virgl"), nat = Phone.has(this, "native"); ui.post(() -> drivers(best, kgsl, virgl, nat));
         while (seen) {
-            int load = Phone.load(), hot = Phone.heat("cpu", "mtktscpu", "tscpu", "big", "little"), ghot = Phone.heat("gpu", "mtktsgpu", "g3d"); long mhz = Phone.clock(); String mem = Phone.memory(this); Intent b = Phone.battery(this);
+            use(); int load = Phone.load(), hot = Phone.heat("cpu", "mtktscpu", "tscpu", "big", "little"), ghot = Phone.heat("gpu", "mtktsgpu", "g3d"); long mhz = Phone.clock(); String mem = Phone.memory(this); Intent b = Phone.battery(this);
             ui.post(() -> {
                 cpu.setText((load < 0 ? "…" : load + "% busy") + (mhz > 0 ? "  ·  " + mhz + " MHz" : "") + (hot > 0 ? "  ·  " + hot + " °C" : "")); cpuBar.setProgress(Math.max(load, 0), true);
                 gpuName.setText(name); gpu.setText(use + (ghot > 0 ? "  ·  " + ghot + " °C" : "")); memory.setText(mem);
@@ -93,17 +103,18 @@ public class Start extends Activity {
         in.addView(row(all), wide(dp(6)));
     }
     /** The GPU drivers, one below the other, with what each is good for. */
-    private void drivers(String best, boolean kgsl, boolean virgl) {
-        String[] key = { "auto", "kgsl", "virgl", "cpu" }, name = { "Automatic  ·  " + Phone.driverName(best) + " on this phone", "Snapdragon (Turnip)", "VirGL", "None" }, about = {
-            "Picks the fastest one that works here. Best for nearly everyone.",
+    private void drivers(String best, boolean kgsl, boolean virgl, boolean nat) {
+        String[] key = { "auto", "kgsl", "virgl", "native", "cpu" }, name = { "Automatic  ·  " + Phone.driverName(best) + " on this phone", "Snapdragon (Turnip)", "VirGL", "Native Vulkan (Mali, experimental)", "Software rendering (CPU)" }, about = {
+            "Picks the fastest tested one that works here. Native Vulkan stays a manual choice for now.",
             kgsl ? "Linux drives the Adreno GPU itself. Fastest, with Vulkan, OpenGL and WebGPU." : "Only for phones with a Snapdragon chip; this one has none that Linux can use.",
             virgl ? "Linux draws through Android's own OpenGL driver. For MediaTek, Exynos, Tensor and other chips. Slower, OpenGL only." : "Needs OpenGL ES 3 from Android, which does not work on this phone.",
+            nat ? "Linux Vulkan goes directly to Android's Mali Vulkan driver. Experimental; OpenGL through zink does not initialize on the tested Exynos 1280, so use VirGL for OpenGL. If the driver cannot start, Linux falls back to software and reports it here." : "Needs /dev/mali0 and Android's Vulkan driver, which this phone does not expose.",
             "The CPU draws everything. Slow in games and 3D; use it if the others show wrong pictures." };
-        boolean[] can = { true, kgsl, virgl, true }; String now = Settings.of(this).getString("gpu", "auto"); drivers.removeAllViews();
+        boolean[] can = { true, kgsl, virgl, nat, true }; String now = Settings.of(this).getString("gpu", "auto"); drivers.removeAllViews();
         for (int i = 0; i < key.length; i++) {
             String k = key[i]; boolean on = k.equals(now); LinearLayout r = column(); r.setPadding(dp(14), dp(10), dp(14), dp(11)); r.setBackground(box(on ? MINT : SOFT, 14)); r.setAlpha(can[i] ? 1 : .5f); r.setEnabled(can[i]);
             r.addView(text(name[i], 14, on ? WHITE : INK, true)); r.addView(text(about[i], 13, on ? 0xffd9f1ec : DIM, false)); r.setContentDescription(name[i] + (on ? ", chosen. " : ". ") + about[i]);
-            if (can[i]) r.setOnClickListener(v -> { Settings.of(this).edit().putString("gpu", k).apply(); drivers(best, kgsl, virgl); again.run(); if (Box.linux != null) news.setText(LATER); }); drivers.addView(r, wide(dp(6)));
+            if (can[i]) r.setOnClickListener(v -> { Settings.of(this).edit().putString("gpu", k).apply(); drivers(best, kgsl, virgl, nat); again.run(); if (Box.linux != null) news.setText(LATER); }); drivers.addView(r, wide(dp(6)));
         }
     }
     private static final String LATER = "Used from the next start of Linux on. Shut it down in its notification.";
@@ -120,8 +131,11 @@ public class Start extends Activity {
     }
 
     // ---- Updates ----
+    /** The DEV build embeds this experimental Linux image; never offer to replace it with a stock download. */
+    private boolean experimental() { return getPackageName().endsWith(".dev"); }
     private void tell(String s) { ui.post(() -> { news.setText(s); if (offer.getVisibility() == View.VISIBLE) { note.setText(s); note.setVisibility(View.VISIBLE); } }); }
     private void check(String what) {
+        if (what.equals("rootfs") && experimental()) { news.setText("Linux updates are disabled in this experimental build."); return; }
         if (busy) return; busy = true; news.setText("Asking GitHub…");
         new Thread(() -> { try {
             Release r = Release.latest(this, what); String size = Math.round(r.size / 1e6) + " MB";
@@ -136,7 +150,7 @@ public class Start extends Activity {
     /** Before the desktop opens: is there anything new? Six seconds for the answer, then Linux starts without it. */
     private void first() {
         checking = waiting; label(); long end = SystemClock.uptimeMillis() + 6000; new Thread(() -> {
-            Release app = null, sys = null; try { Release a = Release.latest(this, "apk"), r = Release.latest(this, "rootfs"); if (a.code > getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode()) app = a; if (newer(r)) sys = r; } catch (IOException | PackageManager.NameNotFoundException e) { android.util.Log.i(Box.TAG, "updates: " + e.getMessage()); }
+            Release app = null, sys = null; try { Release a = Release.latest(this, "apk"); if (a.code > getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode()) app = a; if (!experimental()) { Release r = Release.latest(this, "rootfs"); if (newer(r)) sys = r; } } catch (IOException | PackageManager.NameNotFoundException e) { android.util.Log.i(Box.TAG, "updates: " + e.getMessage()); }
             Release a = app, r = sys; SharedPreferences no = Settings.of(this); boolean tell = a != null && !a.version.equals(no.getString("not-apk", "")) || r != null && !r.version.equals(no.getString("not-rootfs", ""));
             ui.post(() -> { checking = false; if (tell && !isFinishing() && !isDestroyed() && SystemClock.uptimeMillis() < end) offer(a, r); else if (go != null) label(); });
         }, "updates").start();

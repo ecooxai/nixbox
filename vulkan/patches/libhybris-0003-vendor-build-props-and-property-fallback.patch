@@ -1,0 +1,119 @@
+--- a/hybris/common/legacy_properties/cache.c
++++ b/hybris/common/legacy_properties/cache.c
+@@ -35,7 +35,7 @@
+ };
+ 
+ /* surely enough for anyone */
+-#define MAX_PROPS 1000
++#define MAX_PROPS 8192
+ 
+ /* the sorted prop array */
+ static struct hybris_prop_value prop_array[MAX_PROPS];
+@@ -49,12 +49,14 @@
+ static struct hybris_prop_value *cache_find_internal(const char *key);
+ static void cache_add_internal(const char *key, const char *value);
+ static void cache_repopulate_internal(FILE *f);
++static void cache_repopulate_vendor_internal(void);
+ static void cache_empty_internal();
+ static void cache_repopulate_cmdline_internal();
+ 
+ /* the inode/mtime of the prop cache, used for invalidation */
+ static ino_t static_prop_inode;
+ static time_t static_prop_mtime;
++static int cache_loaded;
+ 
+ 
+ /* public:
+@@ -99,8 +101,17 @@
+ 	struct stat st;
+ 	FILE *f = fopen("/system/build.prop", "r");
+ 
+-	if (!f)
++	if (!f) {
++		/* Rootless vendor bridges can hide /system/build.prop while the vendor files remain readable. */
++		if (cache_loaded)
++			return;
++		cache_empty_internal();
++		cache_repopulate_vendor_internal();
++		cache_repopulate_cmdline_internal();
++		qsort(prop_array, max_prop, sizeof(struct hybris_prop_value), prop_qcmp);
++		cache_loaded = 1;
+ 		return;
++	}
+ 
+ 	/* before searching, we must first determine whether our cache is valid. if
+ 	 * it isn't, we must discard our results and re-create the cache.
+@@ -114,7 +125,8 @@
+ 	}
+ 
+ 	/* TODO: is there any better way to detect changes? */
+-	if (static_prop_inode != st.st_ino ||
++	if (!cache_loaded ||
++		static_prop_inode != st.st_ino ||
+ 		static_prop_mtime != st.st_mtime) {
+ 		static_prop_inode = st.st_ino;
+ 		static_prop_mtime = st.st_mtime;
+@@ -122,7 +134,9 @@
+ 		/* cache is stale. fill it back up with fresh data first. */
+ 		cache_empty_internal();
+ 		cache_repopulate_internal(f);
++		cache_repopulate_vendor_internal();
+ 		cache_repopulate_cmdline_internal();
++		cache_loaded = 1;
+ 
+ 		/* sort by keys */
+ 		qsort(prop_array, max_prop, sizeof(struct hybris_prop_value), prop_qcmp);
+@@ -224,6 +238,35 @@
+ 	}
+ }
+ 
++/* private:
++ * repopulate the prop cache from the vendor/product build.prop files.
++ *
++ * Android moved most properties out of /system/build.prop into the
++ * partition-specific files.  libhybris still needs those values (notably
++ * ro.hardware.vulkan and ro.hardware) when resolving Android HAL modules.
++ * First value wins, matching the legacy /system/build.prop behaviour.
++ */
++static void cache_repopulate_vendor_internal(void)
++{
++	static const char *const files[] = {
++		"/system_ext/build.prop",
++		"/product/build.prop",
++		"/vendor/build.prop",
++		"/vendor/odm/etc/build.prop",
++		"/odm/etc/build.prop",
++		"/odm/build.prop",
++		NULL
++	};
++
++	for (int i = 0; files[i]; i++) {
++		FILE *f = fopen(files[i], "r");
++		if (!f)
++			continue;
++		cache_repopulate_internal(f);
++		fclose(f);
++	}
++}
++
+ /* private:
+  * repopulate the prop cache from /proc/cmdline
+  */
+--- a/hybris/common/hooks.c
++++ b/hybris/common/hooks.c
+@@ -3602,7 +3602,14 @@
+     // make sure to skip the property hooks only when o.so is actually loaded
+     // since for testing and we sometimes set things like 99 as sdk version.
+     // The o linker is loaded when sdk_version >= 27 and exists.
+-    if (!found && sdk_version < 27)
++    // Some rootless vendor-driver setups cannot map Android's property area;
++    // HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS lets them use the build.prop cache.
++    static int force_legacy_properties = -1;
++    if (force_legacy_properties < 0) {
++        const char *v = getenv("HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS");
++        force_legacy_properties = (v && *v && strcmp(v, "0") != 0);
++    }
++    if (!found && (sdk_version < 27 || force_legacy_properties))
+         found = bsearch(&key, hooks_properties, HOOKS_SIZE(hooks_properties), sizeof(hooks_properties[0]), hook_cmp);
+ 
+     if (!found)

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Run one command with the experimental native Vulkan (Mali) environment, regardless of the desktop setting.
+set -e
+[ $# -gt 0 ] || { echo "usage: nixbox-vulkan-run COMMAND [ARG...]" >&2; exit 2; }
+. /usr/lib/nixbox/native-env
+exec "$@"

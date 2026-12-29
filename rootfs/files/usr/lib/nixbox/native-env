@@ -1,0 +1,33 @@
+# Native Vulkan/OpenGL (Mali) through sysvk + libhybris + the Vulkan WSI layer.
+# Kept in one file so the Snapdragon (Turnip), VirGL and software paths stay independent.
+export HYBRIS_LINKER_DIR=/usr/lib/nixbox/vulkan/lib/libhybris/linker
+export HYBRIS_LD_LIBRARY_PATH=${HYBRIS_LD_LIBRARY_PATH:-/system/lib64:/system_ext/lib64:/product/lib64:/vendor/lib64:/vendor/lib64/egl:/vendor/lib64/hw:/odm/lib64:/apex/com.android.runtime/lib64/bionic:/apex/com.android.i18n/lib64:/apex/com.android.tethering/lib64}
+# Vendor threads corrupt glibc's private TLS on some Android drivers when they return; guarded workaround.
+export HYBRIS_PTHREAD_RAW_EXIT=1
+if [ "${NIXBOX_VK_LEGACY_PROPS:-0}" = 1 ] || [ "${HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS:-0}" = 1 ]; then
+    export HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS=1
+else
+    unset HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS
+fi
+
+export LD_LIBRARY_PATH=/usr/lib/nixbox/vulkan/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export VK_DRIVER_FILES=/usr/lib/nixbox/vulkan/share/vulkan/icd.d/sysvk_icd.json
+export VK_ICD_FILENAMES=$VK_DRIVER_FILES
+# The WSI layer lives in the standard implicit_layer.d directory so the loader advertises
+# VK_KHR_surface/xcb_surface before vkCreateInstance; non-native modes set DISABLE_WSI_LAYER=1.
+unset VK_LAYER_PATH VK_INSTANCE_LAYERS DISABLE_WSI_LAYER
+export VK_LOADER_DEBUG=${VK_LOADER_DEBUG:-error}
+export WSI_X11_DRI3_COPY=${WSI_X11_DRI3_COPY:-1}
+export WSI_ALLOW_NON_FIFO_PRESENT_MODE=${WSI_ALLOW_NON_FIFO_PRESENT_MODE:-1}
+
+export MESA_LOADER_DRIVER_OVERRIDE=zink
+export LIBGL_KOPPER_DRI2=1
+export LIBGL_DRIVERS_PATH=${LIBGL_DRIVERS_PATH:-/usr/lib/dri}
+unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER
+
+export ANDROID_ROOT=/system
+export ANDROID_DATA=/data
+export ANDROID_RUNTIME_ROOT=
+export ANDROID_ART_ROOT=/apex/com.android.art
+export ANDROID_I18N_ROOT=/apex/com.android.i18n
+export ANDROID_TZDATA_ROOT=/apex/com.android.tzdata

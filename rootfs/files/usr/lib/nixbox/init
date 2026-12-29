@@ -10,10 +10,23 @@ chmod 700 /run/user/1000; chmod 1777 /tmp /tmp/.X11-unix /tmp/.ICE-unix /dev/shm
 [ -e /etc/ld.so.cache ] || ldconfig
 [ -e /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key
 [ -s /etc/machine-id ] || tr -d - < /proc/sys/kernel/random/uuid > /etc/machine-id
-printf 'NIXBOX_DPI=%s\nNIXBOX_GPU=%s\n' "${NIXBOX_DPI:-160}" "${NIXBOX_GPU:-kgsl}" > /run/nixbox/env
+# The requested GPU backend is only a request until it starts.  Native Vulkan (Mali) is experimental:
+# probe the real device/vendor stack once here, and fall back to software with a truthful status if it fails.
+GPU=${NIXBOX_GPU:-kgsl}; REQUESTED=$GPU; FALLBACK=none; DETAIL=configured; LEGACY=0
+if [ "$GPU" = native ]; then
+    if /usr/lib/nixbox/gpu-probe; then
+        DETAIL=$(cat /tmp/nixbox-vk-probe.detail 2>/dev/null | tr '\n' ' '); [ -n "$DETAIL" ] || DETAIL="Vulkan probe passed"
+        [ ! -e /tmp/nixbox-vk-probe.legacy ] || LEGACY=1
+    else
+        GPU=cpu; FALLBACK=software; DETAIL=$(cat /tmp/nixbox-vk-probe.detail 2>/dev/null | tr '\n' ' '); [ -n "$DETAIL" ] || DETAIL="Native Vulkan probe failed"
+    fi
+fi
+echo "gpu: requested=$REQUESTED resolved=$GPU fallback=$FALLBACK legacy_props=$LEGACY detail=$DETAIL"
+printf 'NIXBOX_DPI=%s\nNIXBOX_GPU=%s\nNIXBOX_GPU_REQUESTED=%s\nNIXBOX_VK_LEGACY_PROPS=%s\n' "${NIXBOX_DPI:-160}" "$GPU" "$REQUESTED" "$LEGACY" > /run/nixbox/env
+printf 'requested=%s resolved=%s fallback=%s detail=%s\n' "$REQUESTED" "$GPU" "$FALLBACK" "$DETAIL" > /run/nixbox/gpu-status
 # The console: what systemd says before its journal runs ends in boot.log
 rm -f /dev/console /dev/kmsg; script -qfc 'ln -s "$(tty)" /dev/console; exec sleep infinity' $L/boot.log </dev/null >/dev/null 2>&1 &
 for i in {1..100}; do [ -e /dev/console ] && break; sleep 0.02; done
-export container=nixbox; unset NIXBOX_DPI NIXBOX_GPU
+export container=nixbox; unset NIXBOX_DPI NIXBOX_GPU NIXBOX_GPU_REQUESTED NIXBOX_VK_LEGACY_PROPS
 [ -z "$NIXBOX_NO_DESKTOP" ] || set -- --unit=multi-user.target
 exec /usr/lib/systemd/systemd --system --show-status=no "$@"

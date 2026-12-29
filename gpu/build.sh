@@ -9,7 +9,7 @@ for d in "$C"/include "$C"/kernel/uapi "$C"/kernel/android/uapi "$C"/kernel/uapi
 cp "$W"/phonelibs/*.so "$S/usr/lib/"; I=$(clang-15 -print-resource-dir)/include
 cat > "$W/build/android.ini" <<X
 [binaries]
-c = ['clang-15','--target=aarch64-linux-android33','--sysroot=$S','-nostdinc','-isystem','$I','-isystem','$S/usr/include','-Wno-availability']
+c = ['clang-15','--target=aarch64-linux-android33','--sysroot=$S','-nostdinc','-isystem','$I','-isystem','$S/usr/include','-Wno-availability','-mno-outline-atomics']
 ar = 'llvm-ar-15'
 strip = 'llvm-strip-15'
 pkg-config = 'pkg-config'
@@ -28,6 +28,6 @@ O=(--cross-file "$W/build/android.ini" --prefix="$S/usr" --libdir=lib --default-
 cd "$W/build"; [ -e and-epoxy/build.ninja ] || meson setup and-epoxy ../dl/libepoxy "${O[@]}" -Dglx=no -Dx11=false -Degl=yes -Dtests=false >/dev/null; ninja -C and-epoxy install >/dev/null
 [ -e and-virgl/build.ninja ] || meson setup and-virgl ../dl/virglrenderer "${O[@]}" -Dplatforms=egl -Dtests=false >/dev/null
 V=and-virgl; ninja -C $V vtest/libvtest.a src/libvirglrenderer.a src/libvirgl.a src/mesa/libmesa.a src/gallium/libgallium.a >/dev/null
-clang-15 --target=aarch64-linux-android33 --sysroot="$S" -nostdinc -isystem "$I" -isystem "$S/usr/include" -Wno-availability -Wall -O2 -fPIE -pie -s -nostdlib -fuse-ld=lld-15 -Wl,-dynamic-linker,/system/bin/linker64 -Wl,-z,max-page-size=16384 -Wl,--gc-sections \
+clang-15 --target=aarch64-linux-android33 --sysroot="$S" -nostdinc -isystem "$I" -isystem "$S/usr/include" -Wno-availability -Wall -O2 -fPIE -pie -s -nostdlib -fuse-ld=lld-15 -Wl,-dynamic-linker,/system/bin/linker64 -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,separate-loadable-segments -Wl,--gc-sections \
   -Wl,--allow-shlib-undefined -o "$W/out/libvirgl.so" "$H/main.c" -Wl,--start-group $V/vtest/libvtest.a $V/src/{libvirglrenderer.a,libvirgl.a,mesa/libmesa.a,gallium/libgallium.a} "$S/usr/lib/libepoxy.a" -Wl,--end-group -L"$S/usr/lib" -lEGL -lGLESv2 -llog -lnativewindow -lm -ldl -lc
 ls -l "$W/out/libvirgl.so"

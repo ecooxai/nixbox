@@ -1,0 +1,33 @@
+#!/bin/bash
+# One-time native Vulkan startup probe.  It initializes the real Android Mali Vulkan stack through
+# sysvk/libhybris without a display, so a broken or unsupported driver fails over before the desktop starts.
+set -u
+. /usr/lib/nixbox/native-env
+LOG=/tmp/nixbox-vk-probe.log
+DETAIL=/tmp/nixbox-vk-probe.detail
+rm -f "$DETAIL" /tmp/nixbox-vk-probe.legacy
+
+check() { [ "$1" -eq 0 ] && grep -q 'deviceName' "$LOG" 2>/dev/null; }
+
+timeout 20 vulkaninfo --summary >"$LOG" 2>&1
+rc=$?
+if ! check "$rc"; then
+    # Some rootless Android processes cannot map /dev/__properties__; retry using libhybris' build.prop cache.
+    HYBRIS_FORCE_LEGACY_PROPERTY_HOOKS=1 timeout 20 vulkaninfo --summary >"$LOG" 2>&1
+    rc=$?
+    if check "$rc"; then
+        echo 1 > /tmp/nixbox-vk-probe.legacy
+    else
+        msg=$(grep -Ei 'error|failed|unable|cannot|not found|no vulkan' "$LOG" | tail -1)
+        [ -n "$msg" ] || msg="vulkaninfo exit $rc"
+        echo "$msg" > "$DETAIL"
+        mkdir -p /var/log/nixbox 2>/dev/null
+        cp -f "$LOG" /var/log/nixbox/vulkan-probe.log 2>/dev/null || true
+        exit 1
+    fi
+fi
+
+grep -m1 -E 'deviceName|driverName' "$LOG" | sed 's/^[[:space:]]*//' > "$DETAIL"
+mkdir -p /var/log/nixbox 2>/dev/null
+cp -f "$LOG" /var/log/nixbox/vulkan-probe.log 2>/dev/null || true
+exit 0
