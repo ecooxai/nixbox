@@ -16,7 +16,7 @@ ok dotdot "$(cat /etc/../../../../etc/hostname)" nixbox
 has ps "$(ps -e -o comm= | sort -u | tr '\n' ' ')" 'Xorg.*'
 has dns "$(getent hosts archlinuxarm.org 2>&1)" '[0-9]'
 has https "$(curl -sSI -m 15 https://archlinuxarm.org 2>&1 | head -1)" 'HTTP'
-has x11 "$(xdpyinfo 2>&1 | grep dimensions)" '1080x2400|2400x1080'
+has x11 "$(xdpyinfo 2>&1 | grep dimensions)" '[0-9]{3,}x[0-9]{3,}'
 has touch "$(xinput list 2>&1 | grep touch)" touch
 has sound "$(pactl list short sinks 2>&1)" speaker
 has mic "$(pactl list short sources 2>&1)" mic

@@ -49,7 +49,7 @@ sudo bash -ec 'cd "$1"; E=$2
   find usr/share/locale -mindepth 1 -maxdepth 1 -type d ! -name "en*" -exec rm -rf {} +
   [ ! -d usr/lib/chromium/locales ] || find usr/lib/chromium/locales -name "*.pak*" ! -name "en-*" -delete
   mkdir -p var/log/nixbox var/cache/pacman/pkg; rm -rf dev/* proc/* sys/*; rmdir proc sys; ln -s /proc proc; ln -s /sys sys; mkdir -p dev/shm
-  for n in null zero full random urandom tty ptmx pts kgsl-3d0 dma_heap; do ln -s /dev/$n dev/$n; done; ln -s /proc/self/fd dev/fd; for i in 0:stdin 1:stdout 2:stderr; do ln -s /proc/self/fd/${i%%:*} dev/${i##*:}; done
+  for n in null zero full random urandom tty ptmx pts kgsl-3d0 dma_heap ion; do ln -s /dev/$n dev/$n; done; ln -s /proc/self/fd dev/fd; for i in 0:stdin 1:stdout 2:stderr; do ln -s /proc/self/fd/${i%%:*} dev/${i##*:}; done
   rm -rf android/storage; ln -s /storage/emulated/0 android/storage; : > etc/machine-id; rm -f etc/resolv.conf; printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" > etc/resolv.conf' _ "$O" "$E" "$VERSION"
 echo "$E $VERSION: $(sudo du -sh "$O" | cut -f1)"
 sudo tar -C "$O" --numeric-owner -cf - . | zstd -q -T0 -B32M --ultra -${LEVEL:-19} -f -o "$W/out/rootfs-$E.tar.zst"; ls -lh "$W/out/rootfs-$E.tar.zst"

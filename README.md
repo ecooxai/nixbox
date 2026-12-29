@@ -81,7 +81,8 @@ They are Arch's own packages, put into `~/.local/pkg`.
 
 ## Limits
 
-- Full speed only on Snapdragon; tested on one phone (Adreno 710, Android 16).
+- Full speed only on Snapdragon; tested on two phones (Adreno 710, Android 16; Adreno 630, Android 15 with kernel 4.9). MediaTek, Exynos and Tensor phones are not tested.
+- If the desktop does not start: Advanced, "Something does not work?" makes a report. It names the phone and contains logs; read it before you share it.
 - Android allows no sandbox inside an app: **Chromium and Firefox run without theirs.** Think of that before opening pages you do not trust.
 - An update of Linux keeps your home folder, with everything `pkg` installed, but not changes to the system itself (`pacman`, `/etc`).
 - Services are tracked and stopped as groups, but limits (MemoryMax, CPUQuota) and unit sandboxing do nothing. logind, udev, homed and polkit do not run.

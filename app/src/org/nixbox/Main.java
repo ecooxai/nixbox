@@ -11,12 +11,14 @@ import java.util.*;
 
 /** The desktop, one X pixel to one pixel of the phone. */
 public class Main extends Activity implements SurfaceHolder.Callback {
-    private Screen view; private TextView text; private final Map<Integer, Integer> fingers = new HashMap<>(); private int buttons;
+    private Screen view; private TextView text; private LinearLayout help; private final Map<Integer, Integer> fingers = new HashMap<>(); private int buttons;
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); view = new Screen(this); view.getHolder().addCallback(this);
         text = new TextView(this); text.setTextColor(0xffffffff); text.setTextSize(18); text.setGravity(Gravity.CENTER);
-        FrameLayout f = new FrameLayout(this); f.addView(view); f.addView(text); setContentView(f); view.requestFocus();
-        getWindow().setDecorFitsSystemWindows(false); hideBars(); Box.onStatus = () -> { text.setText(Box.status); text.setVisibility(Box.status.isEmpty() ? View.GONE : View.VISIBLE); }; Box.onStatus.run();
+        FrameLayout f = new FrameLayout(this); f.addView(view); LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL); c.setGravity(Gravity.CENTER); int pad = (int) (24 * getResources().getDisplayMetrics().density); c.setPadding(pad, pad, pad, pad); c.addView(text);
+        help = new LinearLayout(this); help.setGravity(Gravity.CENTER); Button copy = new Button(this), share = new Button(this); copy.setText("Copy report"); share.setText("Share report"); copy.setOnClickListener(v -> Report.copy(this)); share.setOnClickListener(v -> Report.share(this)); help.addView(copy); help.addView(share); c.addView(help);
+        f.addView(c); setContentView(f); view.requestFocus();
+        getWindow().setDecorFitsSystemWindows(false); hideBars(); Box.onStatus = () -> { text.setText(Box.status); text.setVisibility(Box.status.isEmpty() ? View.GONE : View.VISIBLE); help.setVisibility(Box.trouble && !Box.status.isEmpty() ? View.VISIBLE : View.GONE); }; Box.onStatus.run();
         List<String> want = new ArrayList<>(); for (String p : new String[] { "android.permission.RECORD_AUDIO", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS" }) if (checkSelfPermission(p) != 0) want.add(p);
         if (!want.isEmpty()) requestPermissions(want.toArray(new String[0]), 1); else begin();
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::toggleKeyboard);

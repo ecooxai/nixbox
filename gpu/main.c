@@ -21,7 +21,8 @@ static int name(void) {
     EGLConfig c; EGLint n = 0; if (!eglChooseConfig(d, want, &c, 1, &n) || !n) return 2;
     EGLContext x = eglCreateContext(d, c, EGL_NO_CONTEXT, es3); if (!x || !eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, x)) return 3;
     const char *r = (const char *)glGetString(GL_RENDERER), *v = (const char *)glGetString(GL_VERSION); if (!r || !v) return 4;
-    printf("%s\n%s\n", r, v); return 0;
+    printf("\nGPU=%s\nGL=%s\n", r, v);   // marked: some drivers print lines of their own, as MediaTek's does
+    return 0;
 }
 static int run(int argc, char **argv, char **env) {
     if (argc == 2 && !strcmp(argv[1], "--name")) return name();

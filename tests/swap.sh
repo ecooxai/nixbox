@@ -9,7 +9,7 @@ class T { public static void main(String[] a) throws Exception { File r = new Fi
     Swap.home(old, r, m -> System.err.println("  log: " + m)); if (a[0].equals("home")) return; new File(r, ".complete").createNewFile(); if (a[0].equals("swap")) Swap.settle(r); } }
 J
 javac -d "$T/c" "$T"/src/org/nixbox/*.java; J="java -cp $T/c org.nixbox.T"
-list() { (cd "$1/home"; find . ! -type p -printf '%p %y %m %l %TY%Tm%Td%TH%TM%.2TS\n' | sort; find . -type f -perm -400 -exec md5sum {} + | sort); }
+list() { (cd "$1/home"; find . -type l -printf '%p %y %l\n' -o ! -type p -printf '%p %y %m %TY%Tm%Td%TH%TM%.2TS\n' | sort; find . -type f -perm -400 -exec md5sum {} + | sort); }
 make() { # NAME [other file system]
     r=$T/$1; o=$r.old; mkdir -p "$r/home/nixbox"; echo new > "$r/v"; echo fresh > "$r/home/nixbox/.bashrc"; if [ -n "${2:-}" ]; then mkdir "$S/$1"; ln -s "$S/$1" "$o"; else mkdir "$o"; fi
     mkdir -p "$o/home/nixbox/.config/a b" "$o/home/nixbox/ro"; echo old > "$o/v"; touch "$o/.complete"; ( cd "$o/home/nixbox"; echo mine > .bashrc; head -c 3000000 /dev/urandom > big; echo x > "a b"; echo s > ro/f; echo k > shut; chmod 755 "a b"; chmod 000 shut; chmod 500 ro; ln -s /nowhere link; mkfifo pipe; touch -d 2020-01-02 big; chmod 700 . )

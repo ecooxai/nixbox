@@ -116,6 +116,8 @@ public class Start extends Activity {
         choice(c, "Linux system", "edition", new Object[] { "full", "lite" }, new String[] { "With Chromium\nthe browser opens by itself", "Lite\nonly the desktop" }, "full");
         c.addView(text("GPU driver", 14, INK, true), wide(dp(14))); drivers = column(); c.addView(drivers);
         c.addView(text("Updates", 14, INK, true), wide(dp(14))); TextView app = button("Check app"), sys = button("Check Linux"); app.setOnClickListener(x -> check("apk")); sys.setOnClickListener(x -> check("rootfs")); c.addView(row(app, sys), wide(dp(6)));
+        c.addView(text("Something does not work?", 14, INK, true), wide(dp(14))); TextView copy = button("Copy report"), send = button("Share report"); copy.setOnClickListener(x -> Report.copy(this)); send.setOnClickListener(x -> Report.share(this));
+        c.addView(row(copy, send), wide(dp(6))); c.addView(text("The phone, its GPU and the logs of the last start, for github.com/ecooxai/nixbox/issues. Look through it before you post it.", 13, DIM, false), wide(dp(6)));
         news = text("Linux: " + (Box.ready(this) ? Box.version(this) : "not installed yet"), 13, DIM, false); c.addView(news, wide(dp(10))); return c;
     }
 

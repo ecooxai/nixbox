@@ -53,7 +53,7 @@ public class Clip extends ContentProvider {
 
     private File file(Uri u) { return new File(new File(getContext().getCacheDir(), "clip"), new File("" + u.getLastPathSegment()).getName()); }
     @Override public boolean onCreate() { return true; }
-    @Override public String getType(Uri u) { String n = file(u).getName(); return "image/" + n.substring(n.lastIndexOf('.') + 1); }
+    @Override public String getType(Uri u) { String n = file(u).getName(); return n.endsWith(".txt") ? "text/plain" : "image/" + n.substring(n.lastIndexOf('.') + 1); }
     @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException { return ParcelFileDescriptor.open(file(u), ParcelFileDescriptor.MODE_READ_ONLY); }
     @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) {
         android.database.MatrixCursor c = new android.database.MatrixCursor(new String[] { "_display_name", "_size" }); c.addRow(new Object[] { file(u).getName(), file(u).length() }); return c;

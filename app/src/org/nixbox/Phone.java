@@ -48,13 +48,14 @@ final class Phone {
         try (RandomAccessFile f = new RandomAccessFile("/dev/kgsl-3d0", "rw")) { return true; } catch (IOException e) { return false; }
     }
     static String driverName(String driver) { return driver.equals("kgsl") ? "Snapdragon (Turnip)" : driver.equals("virgl") ? "VirGL" : "None"; }
-    private static String android;
+    private static String android; static volatile String answer = "";
     /** The name Android's OpenGL ES 3 driver gives itself, or "". Asked in a process of its own: a bad driver ends only that. */
     static synchronized String androidGpu(Context c) {
         if (android == null) try {
             java.lang.Process p = new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir + "/libvirgl.so", "--name").redirectErrorStream(true).start();
-            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly(); String out = new String(p.getInputStream().readAllBytes()); android = p.waitFor() == 0 ? out.split("\n")[0] : "";
-        } catch (IOException | InterruptedException e) { android = ""; } return android;
+            if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly(); String out = new String(p.getInputStream().readAllBytes()); int code = p.waitFor(); answer = out + "code " + code; android = "";
+            if (code == 0) for (String l : out.split("\n")) if (l.startsWith("GPU=")) android = l.substring(4).trim();   // the driver may say other things around it
+        } catch (IOException | InterruptedException e) { android = ""; answer = "" + e; } return android;
     }
     static String gpuName(Context c) { String m = read("/sys/class/kgsl/kgsl-3d0/gpu_model"); if (!m.isEmpty()) return m.replaceFirst("(?i)^Adreno(\\d{3}).*", "Qualcomm Adreno $1"); String n = androidGpu(c); return n.isEmpty() ? "Unknown GPU" : n; }
 

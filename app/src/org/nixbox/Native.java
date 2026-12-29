@@ -8,6 +8,8 @@ final class Native {
     static native void surface(Surface s, int w, int h, int mhz, int divide);
     static native void send(int type, int a, int b, int c, int d);
     static native long frames();
+    /** How pictures reach the screen, or why they do not. */
+    static native String how();
     /** Fills in how long each processor has slept since the start, in microseconds; -1 where that is hidden. */
     static native void idle(long[] cpus);
     /** Waits for a program that streams from a camera, and what it wants: 0 which camera, 1 width, 2 height. */

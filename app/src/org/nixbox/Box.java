@@ -16,7 +16,7 @@ import java.nio.file.*;
 /** Keeps the Linux system running: unpacks it once, starts it, and gives it the phone's sound, microphone and DNS. */
 public class Box extends Service {
     static final String TAG = "nixbox";
-    static volatile String status = ""; static volatile Runnable onStatus; static volatile Process linux;
+    static volatile String status = ""; static volatile Runnable onStatus; static volatile Process linux; static volatile boolean trouble;   // something went wrong that is worth a report
     static String root(Context c) { return "/data/data/" + c.getPackageName() + "/r"; }
     static void say(String s) { status = s; Log.i(TAG, s); Runnable r = onStatus; if (r != null) new Handler(Looper.getMainLooper()).post(r); }
     private String lib(String n) { return getApplicationInfo().nativeLibraryDir + "/lib" + n + ".so"; }
@@ -34,7 +34,7 @@ public class Box extends Service {
         if (checkSelfPermission("android.permission.RECORD_AUDIO") == PackageManager.PERMISSION_GRANTED) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
         if (checkSelfPermission("android.permission.CAMERA") == PackageManager.PERMISSION_GRANTED) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
         try { startForeground(1, n, type); } catch (RuntimeException e) { startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); }
-        if (thread == null) { update = i != null && i.getBooleanExtra("update", false); thread = new Thread(this::run, "linux"); thread.start(); }
+        if (thread == null) { update = i != null && i.getBooleanExtra("update", false); trouble = false; thread = new Thread(this::run, "linux"); thread.start(); }
         return START_NOT_STICKY;
     }
     private static Thread thread; private boolean update;
@@ -65,11 +65,26 @@ public class Box extends Service {
             new Thread(() -> speaker(r), "speaker").start(); new Thread(() -> mic(r), "mic").start(); new Thread(() -> { for (;;) { SystemClock.sleep(10000); Phone.batteryFiles(this, r); } }, "battery").start(); new Thread(new Cameras(this, r), "cameras").start();
             ProcessBuilder b = new ProcessBuilder(lib("nixbox"), r, "0", "/", "/usr/lib/nixbox/init"); b.redirectErrorStream(true); b.environment().clear();
             b.environment().put("NIXBOX_DPI", "" + Settings.dpi(this)); b.environment().put("NIXBOX_GPU", gpu); if (new File(r, "debug").exists()) b.environment().put("NIXBOX_DEBUG", "1");
-            Process p = b.start(); linux = p; say("");
+            Process p = b.start(); linux = p; say("Starting the desktop"); long before = Native.frames(); new Thread(() -> picture(p, before), "picture").start();
             try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()))) { for (String l; (l = in.readLine()) != null;) Log.i(TAG, l); }
-            int code = p.waitFor(); if (linux == p) say("Linux ended with code " + code);
-        } catch (Exception e) { Log.e(TAG, "start", e); say("Could not start: " + e.getMessage()); }
+            int code = p.waitFor(); if (linux == p) { trouble = true; say(ended(code)); }
+        } catch (Exception e) { Log.e(TAG, "start", e); trouble = true; say("Could not start: " + e.getMessage()); }
         thread = null;
+    }
+    /** Until the first picture of the desktop there is something to read, and later the reason why none came. */
+    private static void picture(Process p, long before) {
+        for (int i = 0; linux == p && p.isAlive(); i++) {
+            if (Native.frames() > before) { trouble = false; say(""); return; }
+            if (i == 240) { trouble = true; say("Linux runs, but its desktop has shown nothing for a minute.\n\nA slow phone may need longer the first time. If nothing comes, please send a report: it says what is missing." + old()); }
+            SystemClock.sleep(250); }
+    }
+    /** systemd needs process handles, which kernels before 5.4 have only in part. The core fills in the rest where there is pidfd_open: 4.9 of a Mi 8 works. */
+    private static String old() {
+        String k = "" + System.getProperty("os.version"); java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)\\.(\\d+).*").matcher(k); if (!m.matches()) return ""; int a = Integer.parseInt(m.group(1)), b = Integer.parseInt(m.group(2));
+        return a > 5 || a == 5 && b >= 4 ? "" : "\n\nThe kernel of this phone, " + m.group(1) + "." + m.group(2) + ", is older than 5.4 and may lack something that Linux needs.";
+    }
+    private static String ended(int code) {
+        return "Linux ended with code " + code + (code != 137 ? "" : ".\n\nThat is Android or the phone's maker ending its programs. What helps: in Android's Developer options turn on “Disable child process restrictions”, and in the settings of this app allow it to use the battery without restriction. Then start NixBox again.") + old();
     }
     /** The names of the chip and of the phone, where Linux programs look for them; Android hides the real files. */
     private static void chip(String r) throws IOException {

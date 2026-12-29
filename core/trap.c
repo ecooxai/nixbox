@@ -65,7 +65,7 @@ static char *normal(char *d, char *from, const char *p) {  // appends p to the t
     }
     *d = 0; return d;
 }
-static const char *const host_dev[] = { "null", "zero", "full", "random", "urandom", "tty", "ptmx", "pts", "kgsl-3d0", "dma_heap", "ashmem", 0 };
+static const char *const host_dev[] = { "null", "zero", "full", "random", "urandom", "tty", "ptmx", "pts", "kgsl-3d0", "dma_heap", "ion", "ashmem", 0 };
 const char *host_path(char *out, int *dirfd, const char *path) {
     const char *r; if (!path || !*path) return path;
     if (strlen(path) >= PATHLEN - 200) return 0;
@@ -349,6 +349,37 @@ static long memory_file(const char *h, long fl) {
     if (after(c, "/memfd:shared-memory-region")) return -EACCES;    // Chromium: checks that it is read-only, and has another way when refused
     return after(c, "/memfd:") ? SC(__NR_fcntl, fd, fl & O_CLOEXEC ? F_DUPFD_CLOEXEC : F_DUPFD, 0) : -EACCES;
 }
+// Kernels before 5.8 do not tell which mount a file is on (STATX_MNT_ID) nor whether it is the top of one (STATX_ATTR_MOUNT_ROOT). systemd cannot
+// load a single unit without, so the desktop never started on phones with 5.4 or older. /proc/self/fdinfo knows the mount there too.
+static long fdinfo(int fd, const char *name) {
+    char p[40], b[256], *e = put(p, "/proc/self/fdinfo/"), t[12]; int n = 0; do t[n++] = '0' + fd % 10; while (fd /= 10); while (n) *e++ = t[--n]; *e = 0;
+    long f = SC(__NR_openat, AT_FDCWD, p, O_RDONLY | O_CLOEXEC, 0); if (f < 0) return f; long r = SC(__NR_read, f, b, sizeof b - 1); SC(__NR_close, f); if (r < 0) return r; b[r] = 0;
+    for (const char *q = b; *q; q++) { const char *v = after(q, name); if (!v) continue; while (*v == ' ' || *v == '\t') v++; long id = 0; while (*v >= '0' && *v <= '9') id = id * 10 + *v++ - '0'; return id; }
+    return -ENOENT;
+}
+static long mount_of(int fd) { return fdinfo(fd, "mnt_id:"); }
+// Before 4.11 there is no statx at all
+static long old_statx(int d, const char *h, long fl, struct statx *x) {
+    struct stat s; long r = SC(__NR_newfstatat, d, h, &s, fl & (AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH)); if (r) return r;
+#define MAJOR(v) ((v) >> 8 & 0xfff)
+#define MINOR(v) ((v) & 0xff | (v) >> 12 & 0xfff00)
+    memset(x, 0, sizeof *x); x->stx_mask = 0x7ff; x->stx_blksize = s.st_blksize; x->stx_nlink = s.st_nlink; x->stx_uid = s.st_uid; x->stx_gid = s.st_gid; x->stx_mode = s.st_mode; x->stx_ino = s.st_ino; x->stx_size = s.st_size; x->stx_blocks = s.st_blocks;
+    x->stx_atime.tv_sec = s.st_atime; x->stx_atime.tv_nsec = s.st_atime_nsec; x->stx_mtime.tv_sec = s.st_mtime; x->stx_mtime.tv_nsec = s.st_mtime_nsec; x->stx_ctime.tv_sec = s.st_ctime; x->stx_ctime.tv_nsec = s.st_ctime_nsec;
+    x->stx_rdev_major = MAJOR(s.st_rdev); x->stx_rdev_minor = MINOR(s.st_rdev); x->stx_dev_major = MAJOR(s.st_dev); x->stx_dev_minor = MINOR(s.st_dev); return 0;
+}
+// Before 5.4 the phones' kernels have pidfds, which Android itself needs, but cannot wait for one or make one with a new process: systemd starts
+// every service that way. The start is done again from here without the flag, and the parent opens the pidfd before it goes on where it was (x17).
+void clone_pidfd(void);
+asm("clone_pidfd: mov x8, #220\n svc #0\n cmp x0, #0\n b.le 1f\n stp x0, x1, [sp, #-16]!\n mov x1, #0\n mov x8, #434\n svc #0\n str w0, [x2]\n ldp x0, x1, [sp], #16\n mov x8, #220\n1: br x17\n");
+static long statx_at(int d, const char *h, long fl, long mask, struct statx *st) {
+    long r = SC(__NR_statx, d, h, fl, mask, st), id, up; if (r == -ENOSYS) r = old_statx(d, h, fl, st); if (r || st->stx_attributes_mask & 0x2000 || !(mask & 0x5000 /* MNT_ID, MNT_ID_UNIQUE */) && mask != 0x101 /* TYPE, INO: how it asks for the top */) return r;
+    int mine = *h || d < 0; long f = mine ? SC(__NR_openat, d, *h ? h : ".", O_PATH | O_CLOEXEC | (fl & AT_SYMLINK_NOFOLLOW ? O_NOFOLLOW : 0), 0) : d; if (f < 0) return 0;
+    if ((id = mount_of(f)) >= 0) {
+        st->stx_mnt_id = id; st->stx_mask |= 0x1000; st->stx_attributes_mask |= 0x2000;
+        if ((st->stx_mode & S_IFMT) == S_IFDIR && (up = SC(__NR_openat, f, "..", O_PATH | O_CLOEXEC, 0)) >= 0) { long u = mount_of(up); SC(__NR_close, up); if (u >= 0 && u != id) st->stx_attributes |= 0x2000; }
+    }
+    if (mine) SC(__NR_close, f); return 0;
+}
 static long call(struct ucontext *uc, int nr, long *a, struct later *l) {
     char b[PATHLEN]; int d = (int)a[0]; const char *h; long r;
     switch (nr) {
@@ -385,9 +416,9 @@ static long call(struct ucontext *uc, int nr, long *a, struct later *l) {
     }
     case __NR_statx: {
         struct statx *st = (void *)a[4]; if (a[1] && !(h = host_path(b, &d, (char *)a[1]))) return -ENAMETOOLONG; if (!a[1]) h = "";
-        r = SC(__NR_statx, d, h, a[2], a[3], st);
-        if (r == -ENOENT) { char c[PATHLEN]; if (behind(c, h)) r = SC(__NR_statx, AT_FDCWD, c, a[2], a[3], st); }
-        if (r == -EACCES && after(h, "/proc/") || r < 0 && after(h, "/sys/")) { char c[PATHLEN]; put(put(put(c, S.root), "/usr/lib/nixbox"), h); r = SC(__NR_statx, AT_FDCWD, c, a[2], a[3], st); }
+        r = statx_at(d, h, a[2], a[3], st);
+        if (r == -ENOENT) { char c[PATHLEN]; if (behind(c, h)) r = statx_at(AT_FDCWD, c, a[2], a[3], st); }
+        if (r == -EACCES && after(h, "/proc/") || r < 0 && after(h, "/sys/")) { char c[PATHLEN]; put(put(put(c, S.root), "/usr/lib/nixbox"), h); r = statx_at(AT_FDCWD, c, a[2], a[3], st); }
         if (r == 0 && camera_name(h) >= 0) { st->stx_mode = S_IFCHR | 0666; st->stx_rdev_major = 81; st->stx_rdev_minor = 0x40 + camera_name(h); st->stx_size = 0; }
         static const char *const mounts[] = { "/proc", "/sys", "/dev", "/dev/shm", "/dev/pts", "/run", "/sys/fs/cgroup", 0 };     // as systemd wants them
         if (r == 0) for (int i = 0; a[1] && mounts[i]; i++) if (streq((char *)a[1], mounts[i])) { st->stx_attributes |= 0x2000; st->stx_attributes_mask |= 0x2000; }
@@ -501,6 +532,15 @@ static long call(struct ucontext *uc, int nr, long *a, struct later *l) {
     case __NR_sethostname: case __NR_setdomainname: return S.id[EUID] ? -EPERM : 0;
     case __NR_mount: case __NR_umount2: case __NR_pivot_root: case __NR_unshare: case __NR_setns: return -EPERM;
     case __NR_getdents64: return list_dir(a[0], (char *)a[1], a[2]);
+    case __NR_clone: uc->uc_mcontext.regs[17] = uc->uc_mcontext.pc; uc->uc_mcontext.pc = (u64)clone_pidfd; return a[0] & ~0x1000l;
+    // How many processes a user may have: all users are one for Android, and the app itself counts, so a small limit for one of them (rtkit sets 3,
+    // and PulseAudio then waited for it for ever) would stop them all. It is taken without doing anything.
+    case __NR_setrlimit: return 0;
+    case __NR_prlimit64: return a[3] ? SC(nr, a[0], a[1], 0, a[3]) : 0;
+    case __NR_waitid: {
+        long p = fdinfo(a[1], "Pid:"); if (p < 0) { r = SC(__NR_fcntl, a[1], F_GETFD); return r < 0 ? r : -EINVAL; } if (!p) return -ECHILD;      // gone: "-1"
+        return later(l, 1, nr, 1 /* P_PID */, p, a[2], a[3], a[4], 0);
+    }
     case __NR_close_range: {
         u32 lo = a[0], hi = a[1]; if (lo > hi) return -EINVAL; if (a[2] & ~4) return -EINVAL;
         long df = SC(__NR_openat, AT_FDCWD, "/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC); if (df < 0) return df;
@@ -637,6 +677,16 @@ void install_filter(void) {
 #define LD(off) ST(BPF_LD | BPF_W | BPF_ABS, off)
 #define ARG(i) (16 + 8 * (i))
     LD(0);
+    // These trap wherever they come from, so the core itself must not make them: a new limit, a wait for a pidfd, a start with one.
+    // Before 5.9 the kernel has no close_range, and Android lets the call through to it on some phones: systemd starts no service then
+    struct new_utsname u; int ver = 999; if (!SC(__NR_uname, &u)) { const char *v = u.release; int a = getnum(&v); if (*v == '.') v++; ver = a * 100 + getnum(&v); }
+    JP(BPF_JEQ, __NR_prlimit64, 0, 6); LD(ARG(1)); JP(BPF_JEQ, 6 /* RLIMIT_NPROC */, 0, 3); LD(ARG(2)); JP(BPF_JEQ, 0, 1, 0); ST(BPF_RET | BPF_K, SECCOMP_RET_TRAP); ST(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    JP(BPF_JEQ, __NR_setrlimit, 0, 4); LD(ARG(0)); JP(BPF_JEQ, 6, 0, 1); ST(BPF_RET | BPF_K, SECCOMP_RET_TRAP); ST(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    if (ver < 509) { JP(BPF_JEQ, __NR_close_range, 0, 1); ST(BPF_RET | BPF_K, SECCOMP_RET_TRAP); }
+    if (ver < 504) {
+        JP(BPF_JEQ, __NR_waitid, 0, 4); LD(ARG(0)); JP(BPF_JEQ, 3 /* P_PIDFD */, 0, 1); ST(BPF_RET | BPF_K, SECCOMP_RET_TRAP); ST(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+        JP(BPF_JEQ, __NR_clone, 0, 4); LD(ARG(0)); JP(BPF_JSET, 0x1000 /* CLONE_PIDFD */, 0, 1); ST(BPF_RET | BPF_K, SECCOMP_RET_TRAP); ST(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    }
     int c = sizeof always / sizeof *always, first = n; for (int i = 0; i < c; i++) JP(BPF_JEQ, always[i], 0, 0);
     for (unsigned i = 0; i < sizeof nonzero / sizeof *nonzero; i++) { JP(BPF_JEQ, nonzero[i].nr, 0, 5); LD(ARG(nonzero[i].arg)); JP(BPF_JEQ, 0, 0, 2); LD(ARG(nonzero[i].arg) + 4); JP(BPF_JEQ, 0, 0, 0); f[n - 1].jt = 1; ST(BPF_JMP | BPF_JA, 0); f[n - 1].jf = 1; }
     JP(BPF_JEQ, __NR_getsockopt, 0, 2); LD(ARG(2)); JP(BPF_JEQ, SO_PEERCRED_, 0, 0); f[n - 1].jt = 2;

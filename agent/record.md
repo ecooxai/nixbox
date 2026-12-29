@@ -100,3 +100,30 @@ Single calls on the host: fstat 4.4 to 2.0 µs, relative stat 4.8 to 2.9, mask q
 
 The first version of the memory was wrong on Android only: ext4 gives the number of a deleted file to the next one within one tick of its clock. tests/owner.c has this case.
 tests/image.sh lost its FAIL lines when its output went to a file, and mixed up names of libraries; both fixed. It needs root and says so now.
+
+## 2026-12-29: NixBox Beta 0.2.6, phones without a Snapdragon and old kernels (issues 1 and 2)
+
+There was no MediaTek phone to test. What could be tried without one: the way pictures travel there, forced on a Xiaomi Mi 8 (Snapdragon 845, kernel 4.9, Android 15); an x64 emulator, whose graphics are no Snapdragon's; emulated ARM64 machines with older kernels.
+
+Found and fixed:
+- **Black OpenGL windows with VirGL and with the CPU, on every phone.** Mesa deletes its shared memory at once and has X attach it again for each picture. The core removed it after the first time. Now it stays until its maker lets go or ends.
+- **Pictures**: the app tests at its start whether Linux can write the screen's buffers directly, as Termux:X11 does. If not, or without a Snapdragon, Linux draws into plain shared memory and the app copies it.
+- **Kernel 5.4 (issue 2)**: systemd started no service, for want of close_range and the number of a mount in statx.
+- **Kernel 4.9**: also no statx, no start of a program with a handle, no wait through one. The core does these itself; pidfd_open must be there.
+- **Before 5.6** shareable GPU memory comes from /dev/ion, which the core hid: no window with Vulkan or OpenGL.
+- **Sound**: rtkit allows its user 3 processes. All users are one for Android, so it could start no thread, and PulseAudio waited for it for ever. Seen on the Mi 8.
+- The name of the GPU was wrong where the driver prints lines of its own (Mali).
+- The app says when no picture comes for a minute, explains code 137, and makes a report to copy or share.
+
+| Check | Result |
+|---|---|
+| Mi 8, normal: tests/phone.sh, tests/gpu.sh | 24 of 24; all pass, glxgears 60.8 fps (the screen's rate) at 21% of one CPU |
+| Mi 8, pictures copied, VirGL | desktop and an OpenGL window seen on the screen |
+| Mi 8, pictures copied, CPU | desktop seen; OpenGL window 138 to 162 fps by its own count, not seen on the screen after the fix |
+| tests/calls.c on the Mi 8, as root and as nixbox | 16 of 16 |
+| Kernels 5.4, 5.10, 5.15, 6.12, emulated | systemd "running"; tests/owner.c 2684 of 2684 for both users |
+| x64 emulator, copied pictures, full and half size | 0 wrong pixels |
+| tests/swap.sh | passes; it had failed by chance, comparing the times of links |
+
+**Not known**: why Linux ends with code 137 on the Helio G99 of issue 1. It was not reproduced. 137 is a kill from outside; Android's limit on child processes is a guess. The report should tell.
+Kernels without pidfd_open (an emulated 4.14) still start no service.
