@@ -8,7 +8,7 @@ import java.security.*;
 import java.util.function.IntConsumer;
 import org.json.*;
 
-/** The latest release on GitHub, or for NixBox Beta the one named nixbox-beta: latest.json names the app and the two editions of Linux, their versions, sizes and checksums. */
+/** The latest release on GitHub, or for NixBox Beta and NixBox Dev the ones named nixbox-beta and nixbox-dev: latest.json names the app and the two editions of Linux, their versions, sizes and checksums. */
 final class Release {
     private static final String URL = "https://github.com/ecooxai/nixbox/releases/";
     final String base, version, file, sha; final int code; final long size;
@@ -19,7 +19,7 @@ final class Release {
     }
     /** "apk", or "rootfs" in the chosen edition */
     static Release latest(Context x, String what) throws IOException {
-        String base = URL + (!x.getPackageName().equals("org.nixbox") ? "download/nixbox-beta/" : "latest/download/"); HttpURLConnection c = open(base + "latest.json", 0); try (InputStream in = c.getInputStream()) { JSONObject o = new JSONObject(new String(in.readAllBytes())).getJSONObject(what); return new Release(base, what.equals("rootfs") ? o.getJSONObject(Settings.edition(x)) : o); } catch (JSONException e) { throw new IOException("latest.json: " + e.getMessage()); } finally { c.disconnect(); }
+        String base = URL + (x.getPackageName().endsWith(".dev") ? "download/nixbox-dev/" : !x.getPackageName().equals("org.nixbox") ? "download/nixbox-beta/" : "latest/download/"); HttpURLConnection c = open(base + "latest.json", 0); try (InputStream in = c.getInputStream()) { JSONObject o = new JSONObject(new String(in.readAllBytes())).getJSONObject(what); return new Release(base, what.equals("rootfs") ? o.getJSONObject(Settings.edition(x)) : o); } catch (JSONException e) { throw new IOException("latest.json: " + e.getMessage()); } finally { c.disconnect(); }
     }
     /** Downloads to this file, going on where a broken download ended, and checks it. */
     void get(File to, IntConsumer percent) throws IOException {

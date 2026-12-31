@@ -2,7 +2,7 @@
 
 **A real Linux desktop on your Android phone, at the speed of the phone. No root, no virtual machine, no emulation.**
 
-NixBox is an ordinary Android app with Arch Linux ARM64 inside: a full X11 desktop, systemd, and Chromium with hardware WebGL and WebGPU.
+NixBox is an ordinary Android app with Arch Linux ARM64 inside: a full X11 desktop, systemd, a dashboard that installs apps and runs AI agents, and browsers with hardware WebGL and WebGPU.
 Linux programs run directly on the processor as Android processes. The few system calls that Android forbids are caught (seccomp) and answered
 inside the process, so there is no layer in between that costs speed.
 
@@ -10,17 +10,21 @@ inside the process, so there is no layer in between that costs speed.
 
 1. Open the **[release page](https://github.com/ecooxai/nixbox/releases)** and download the newest APK, the one at the top (now `NixBox-beta.apk`, 0.2.4).
 2. Open the file on an ARM64 phone with Android 13 or later, and let Android install it.
-3. The first start downloads Linux: about 300 MB for the full edition, 150 MB for the lite one. Keep about 2.5 GB free (1.6 GB for lite).
+3. The first start downloads Linux: about 210 MB for the full edition, 160 MB for the lite one. Keep about 2 GB free (1.7 GB for lite).
 4. The desktop opens by itself after 6 seconds, or press **Linux desktop** at the top right.
 
-**"Could not start: 18446744073709551615"?** That is a fault of 0.2.0 on phones with a newer kernel, fixed in 0.2.1. NixBox Beta installs beside NixBox, with its own Linux and home folder.
+**"Could not start: 18446744073709551615"?** That is a fault of 0.2.0 on phones with a newer kernel, fixed in 0.2.1. NixBox Beta installs beside NixBox, with its own Linux and home folder. NixBox Dev (`NixBox-dev.apk`, release `nixbox-dev`) does the same with the newest work from the `dev` branch; its icon says DEV.
 
 | Edition | Contains |
 |---|---|
-| Full (default) | the desktop and Chromium, which opens with it |
+| Full (default) | the desktop, the dashboard, which opens 2 seconds after it, and the latest FFmpeg |
 | Lite | the desktop only |
 
+No browser is included: install Chromium or Firefox in the dashboard under **Apps**, or with `pkg i chromium`.
+
 The start page shows the phone's model, processor, GPU, memory and battery, and looks for updates of the app and of Linux; nothing is updated without asking.
+Under **Permissions**: what Android lets the app do (notifications, camera, microphone, location, screen recording, the phone's files, running in the background,
+child processes, installing updates), its state, why it is needed, and a button to change it. Nothing is asked for at the start, only when a Linux program needs it.
 Under **Advanced**: edition, GPU driver, screen size (1× is every pixel of the phone; 0.5× draws a quarter of the pixels and doubles each one exactly) and frame rate.
 
 The user is `nixbox`, the password `nixbox`, and `sudo` asks for none. SSH listens inside the phone only. **Change the password (`passwd`) before you open SSH to a network.**
@@ -33,7 +37,7 @@ NixBox stands on the work of others:
 - [iDroid](https://github.com/tiann/iDroid) runs iOS on Android, and gave PocketNT its idea.
 - [Arch Linux ARM](https://archlinuxarm.org) and [Arch Linux](https://archlinux.org): the system inside, and every program `pkg` installs.
 - [Mesa](https://mesa3d.org), with Turnip and zink: the GPU driver, with [our changes](rootfs/mesa.patch). [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) and [libepoxy](https://github.com/anholt/libepoxy): the GPU on other phones.
-- [X.Org](https://www.x.org), [systemd](https://systemd.io), [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/), [OpenSSH](https://www.openssh.com) and [Chromium](https://www.chromium.org): the desktop, services, sound, SSH and browser.
+- [X.Org](https://www.x.org), [systemd](https://systemd.io), [PulseAudio](https://www.freedesktop.org/wiki/Software/PulseAudio/), [OpenSSH](https://www.openssh.com) and [FFmpeg](https://ffmpeg.org): the desktop, services, sound, SSH and video.
 - [Zstandard](https://github.com/facebook/zstd) unpacks Linux on the phone, and [Aurora](https://github.com/ecooxai/aurora-wm) is the desktop.
 
 Each has its own license.
@@ -78,6 +82,12 @@ Very big WebGPU games still stutter: [Orrow](https://www.spawn.co/@j/orrow) ran 
     pkg rm firefox     remove
 
 They are Arch's own packages, put into `~/.local/pkg`.
+AI agents find how to work here in `/AGENTS.md`; write your own wishes for them into `~/AGENTS.md`. Agents started from the dashboard are told to read both first.
+
+The dashboard has four tabs: **AI** (write or paste pictures, then start Codex, Claude, Antigravity or OpenCode on it), **Apps**, **Services** and **Processes**. What opens with the desktop is in `~/.config/nixbox/autostart`.
+
+    phone location     latitude, longitude and accuracy in metres
+    phone record a.mp4 film the phone's whole screen until Ctrl+C
 
 ## Limits
 
@@ -110,7 +120,7 @@ The desktop is [Aurora](https://github.com/ecooxai/aurora-wm).
     ./xdriver/build.sh              the X driver
     ./rootfs/build.sh               packages (rootfs/packages.txt)
     EDITION=full ./rootfs/finish.sh the image, with the latest release of Aurora (AURORA=v0.6.7 takes that one); EDITION=lite; LEVEL=22 for a release
-    ./app/build.sh                  ~/nixbox-work/out/NixBox.apk; BETA=1: NixBox-beta.apk, an app of its own that takes Linux from the release nixbox-beta; DEV=1: NixBox-dev.apk, another one
+    ./app/build.sh                  ~/nixbox-work/out/NixBox.apk; BETA=1: NixBox-beta.apk, an app of its own that takes Linux from the release nixbox-beta; DEV=1: NixBox-dev.apk, another one, from the release nixbox-dev
 
 It needs Docker, clang 15, Android's public headers (AOSP) and a few system libraries copied from a phone; there is no Gradle and no NDK. A release holds `NixBox.apk`, `rootfs-full.tar.zst`, `rootfs-lite.tar.zst` and `latest.json`, which the app reads.
 

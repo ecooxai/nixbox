@@ -22,6 +22,13 @@ extern char text_start[], text_end[];
 
 // ---- Paths ----
 
+// The first look at the phone's files: the app then asks the user, if they are not allowed yet
+static char told_files;
+static void want_files(void) {
+    if (told_files) return; told_files = 1; char p[PATHLEN]; put(put(p, S.root), "/run/nixbox/phone-wanted");
+    long f = SC(__NR_openat, AT_FDCWD, p, O_WRONLY | O_NONBLOCK | O_CLOEXEC, 0); if (f >= 0) { SC(__NR_write, f, "files\n", 6); SC(__NR_close, f); }
+}
+
 // What follows /proc/<pid>/root, which is our root for all our processes
 static const char *root_of(const char *p) {
     if (!(p = after(p, "/proc/"))) return 0; const char *q = after(p, "self"); if (!q) { q = p; while (*q >= '0' && *q <= '9') q++; if (q == p) return 0; } return inside(q, "/root");
@@ -96,10 +103,17 @@ const char *host_path(char *out, int *dirfd, const char *path) {
         for (int i = 0; host_dev[i]; i++) if (inside(r, host_dev[i])) return path;
         if (after(r, "fd/") || streq(r, "fd")) { put(put(out, "/proc/self/fd"), r + 2); return out; }
     }
-    if ((r = inside(path, "/android/storage")) && !climbs(r, 0)) { put(put(out, "/storage/emulated/0"), r); return out; }
+    if ((r = inside(path, "/android/storage")) && !climbs(r, 0)) { want_files(); put(put(out, "/storage/emulated/0"), r); return out; }
     char *e = put(out, S.root);
     if (climbs(path, 0)) normal(e, e, path); else put(e, path);
     return out;
+}
+
+// ~/Android is a link that the kernel follows itself, so host_path never sees /android/storage there. Asked for directories entered and for what was refused
+static void maybe_files(int d, const char *h) {
+    if (told_files) return; const char *p = h, *r; while (*p && !(p[0] == 'A' && (p == h || p[-1] == '/') && inside(p, "Android"))) p++; if (!*p) return;
+    if ((r = inside(h, S.root)) && inside(r, "/home/nixbox/Android")) { want_files(); return; }
+    char t[PATHLEN]; long f = SC(__NR_openat, d, h, O_PATH | O_CLOEXEC, 0); if (f < 0) return; int n = fd_path(f, t, PATHLEN); SC(__NR_close, f); if (n > 0 && inside(t, "/storage/emulated")) want_files();
 }
 
 // What the user installed with pkg is in ~/.local/pkg and appears at its usual place, behind the system's own files.
@@ -299,6 +313,12 @@ static long low_port(int fd, const u8 *g, int len, long r) {   // apps cannot ha
     u8 b[28]; memcpy(b, g, len); port += 8000; b[2] = port >> 8; b[3] = port;
     return SC(__NR_bind, fd, b, len);
 }
+// Android hides /proc/net from apps. Which ports are listened on is noted here, "port inode" a line; the dashboard looks up who has the socket
+static void note_listener(int fd) {
+    u8 b[28]; int n = sizeof b; struct stat st; if (SC(__NR_getsockname, fd, b, &n) || (*(u16 *)b != 2 && *(u16 *)b != 10) || SC(__NR_fstat, fd, &st)) return;
+    char p[PATHLEN], t[48]; put(put(p, S.root), "/run/nixbox/listeners"); char *e = putnum(t, b[2] << 8 | b[3]); *e++ = ' '; e = putnum(e, st.st_ino); *e++ = '\n';
+    long f = SC(__NR_openat, AT_FDCWD, p, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644); if (f >= 0) { SC(__NR_write, f, t, e - t); SC(__NR_close, f); }
+}
 static int keepcaps;   // set by a root process that will give up its user but not yet its rights (setpriv, capsh)
 static long setids(int r, int e, int s, long a, long b, long c) {
     u32 *id = S.id; int root = id[EUID] == 0 || keepcaps; long v[3] = { a, b, c }; int at[3] = { r, e, s };
@@ -389,7 +409,7 @@ static long call(struct ucontext *uc, int nr, long *a, struct later *l) {
         if (!(h = host_path(b, &d, (char *)a[1]))) return -ENAMETOOLONG;
         if ((r = camera_name(h)) >= 0) return camera_open(r, fl);
         if ((r = cgroup_open(d, h, fl)) != -EOPNOTSUPP) return r;
-        r = SC(__NR_openat, d, h, fl, mode);
+        r = SC(__NR_openat, d, h, fl, mode); if ((fl & O_DIRECTORY) || r == -EACCES) maybe_files(d, h);
         if (r == -ENOENT && !(fl & O_CREAT) && !after(h, "/sys/")) { char c[PATHLEN]; if (behind(c, h)) r = SC(__NR_openat, AT_FDCWD, c, fl, mode); return r; }
         if (r == -EACCES || r == -ENOENT && after(h, "/sys/")) {
             if (r == -EACCES && ((r = memory_file(h, fl)) >= 0 || (r = hardware_open(h, fl)) >= 0)) return r;
@@ -486,6 +506,7 @@ static long call(struct ucontext *uc, int nr, long *a, struct later *l) {
     case __NR_listxattr: case __NR_llistxattr: case __NR_removexattr: case __NR_lremovexattr:
         d = AT_FDCWD; if (!(h = host_path(b, &d, (char *)a[0]))) return -ENAMETOOLONG;
         if (nr == __NR_chdir && after(h, "/sys/") && SC(__NR_faccessat, d, h, 4 /* read */)) { char c[PATHLEN]; put(put(put(c, S.root), "/usr/lib/nixbox"), h); if (!SC(nr, c)) return 0; }      // hidden by Android: enter what stands in for it
+        if (nr == __NR_chdir) maybe_files(d, h);
         r = SC(nr, h, a[1], a[2], a[3], a[4]); if (nr == __NR_statfs && !r) cgroup_statfs(0, h, (void *)a[1]);
         if (r == -ENOENT) { char c[PATHLEN]; if (behind(c, h)) r = SC(nr, c, a[1], a[2], a[3], a[4]); }
         return r;
@@ -589,6 +610,7 @@ static long call(struct ucontext *uc, int nr, long *a, struct later *l) {
         struct sockaddr_un u; int t; int n = sock_addr(&u, (void *)a[1], a[2], &t); if (n < 0) return n;
         r = n ? SC(nr, a[0], &u, n) : low_port(a[0], (void *)a[1], a[2], SC(nr, a[0], a[1], a[2])); if (t >= 0) SC(__NR_close, t); return r;
     }
+    case __NR_listen: r = SC(nr, a[0], a[1]); if (!r) note_listener(a[0]); return r;
     case __NR_sendto: { struct sockaddr_un u; int t; int n = sock_addr(&u, (void *)a[4], a[5], &t); if (n < 0) return n; r = n ? SC(nr, a[0], a[1], a[2], a[3], &u, n) : SC(nr, a[0], a[1], a[2], a[3], a[4], a[5]); if (t >= 0) SC(__NR_close, t); return r; }
     case __NR_sendmsg: {
         l->m = *(struct msghdr_ *)a[1]; int t = -1;
@@ -664,7 +686,7 @@ static const u16 always[] = {
     __NR_truncate, __NR_statfs, __NR_fstatfs, __NR_getppid, __NR_chdir, __NR_setxattr, __NR_lsetxattr, __NR_getxattr, __NR_lgetxattr, __NR_listxattr, __NR_llistxattr, __NR_removexattr, __NR_lremovexattr,
     __NR_chroot, __NR_execve, __NR_execveat, __NR_getuid, __NR_geteuid, __NR_getgid, __NR_getegid, __NR_getresuid, __NR_getresgid, __NR_setuid, __NR_setreuid, __NR_setresuid,
     __NR_setgid, __NR_setregid, __NR_setresgid, __NR_setfsuid, __NR_setfsgid, __NR_getgroups, __NR_setgroups, __NR_capget, __NR_capset, __NR_seccomp, __NR_uname, __NR_sethostname, __NR_setdomainname,
-    __NR_mount, __NR_umount2, __NR_pivot_root, __NR_unshare, __NR_setns, __NR_rt_sigaction, __NR_rt_sigsuspend, __NR_bind, __NR_connect, __NR_sendmsg, __NR_getsockname, __NR_getpeername,
+    __NR_mount, __NR_umount2, __NR_pivot_root, __NR_unshare, __NR_setns, __NR_rt_sigaction, __NR_rt_sigsuspend, __NR_bind, __NR_listen, __NR_connect, __NR_sendmsg, __NR_getsockname, __NR_getpeername,
     __NR_shmget, __NR_shmat, __NR_shmdt, __NR_shmctl, __NR_epoll_pwait2, __NR_getdents64,
 };
 // calls that are only special when an argument is not zero, or has one value

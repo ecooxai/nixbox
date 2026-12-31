@@ -17,6 +17,7 @@ final class Cameras implements Runnable {
     @Override public void run() { for (long s; (s = Native.camera(path)) != -1;) { try { stream(s); } catch (Exception e) { Log.w(Box.TAG, "camera", e); SystemClock.sleep(300); } finally { Native.cameraEnd(s); } } }
 
     @android.annotation.SuppressLint("MissingPermission") private void stream(long s) throws Exception {
+        if (!Perms.need(c, "camera")) throw new Exception("not allowed");
         CameraManager m = c.getSystemService(CameraManager.class); int cam = Native.cameraInfo(s, 0), w = Native.cameraInfo(s, 1), h = Native.cameraInfo(s, 2), face = cam == 0 ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK;
         String id = null; for (String i : m.getCameraIdList()) if (m.getCameraCharacteristics(i).get(CameraCharacteristics.LENS_FACING) == face) { id = i; break; } if (id == null) throw new Exception("no such camera");
         CameraCharacteristics x = m.getCameraCharacteristics(id); int sensor = x.get(CameraCharacteristics.SENSOR_ORIENTATION), screen = c.getSystemService(DisplayManager.class).getDisplay(0).getRotation() * 90;
@@ -37,7 +38,7 @@ final class Cameras implements Runnable {
                 @Override public void onError(CameraDevice d, int e) { dev[0] = d; fail("error " + e); }
                 @Override public void onClosed(CameraDevice d) { closed.countDown(); }
                 private void fail(String w) { err[0] = w; end.countDown(); } }, hd);
-            while (!end.await(200, TimeUnit.MILLISECONDS)) if (!Native.cameraLive(s)) break;
+            while (!end.await(200, TimeUnit.MILLISECONDS)) if (!Native.cameraLive(s) || Perms.off(c, "camera")) break;
         } finally {
             // the thread of the pictures ends first: they must not be written once the memory is gone
             CountDownLatch done = new CountDownLatch(1); end.countDown(); hd.post(() -> { r.setOnImageAvailableListener(null, null); if (dev[0] != null) dev[0].close(); else closed.countDown(); done.countDown(); });

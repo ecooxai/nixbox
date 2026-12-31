@@ -11,7 +11,8 @@ clang-15 --target=aarch64-linux-android33 -O2 -fPIC -shared -s -fuse-ld=lld-15 -
   -isystem "$C/include" -isystem "$C/kernel/uapi" -isystem "$C/kernel/uapi/asm-arm64" -isystem "$C/kernel/android/uapi" -I "$A/frameworks_native/include" -I "$A/frameworks_native/libs/nativewindow/include" -I "$A/frameworks_native/libs/arect/include" -I "$A/system_logging/liblog/include" -I "$B/jni" \
   -Wl,-z,max-page-size=16384 -Wl,-soname,libnbdisplay.so -Wl,--allow-shlib-undefined -o "$L/libnbdisplay.so" native/*.c "$W/phonelibs/"{libandroid,libnativewindow,liblog,libc}.so &
 CP=$!
-"$W/sdk/aapt2d/aapt2" compile --dir res -o "$B/res.zip"
+cp -r res "$B/src-res"; [ -z "$V" ] || python3 -I icon.py "$B/src-res/drawable/icon_front.xml" "${V^^}"
+"$W/sdk/aapt2d/aapt2" compile --dir "$B/src-res" -o "$B/res.zip"
 cp AndroidManifest.xml "$B/"; P=(); [ -z "$V" ] || { sed -i "s/\"org.nixbox.clip\"/\"org.nixbox.$V.clip\"/; s/android:label=\"NixBox\"/android:label=\"NixBox ${V^}\"/" "$B/AndroidManifest.xml"; P=(--rename-manifest-package "org.nixbox.$V"); }
 "$W/sdk/aapt2d/aapt2" link "${P[@]}" -o "$B/base.apk" -I "$J" --manifest "$B/AndroidManifest.xml" --java "$B/gen" --debug-mode "$B/res.zip"
 javac --release 17 -nowarn -Xlint:-options -classpath "$W/sdk/android-17.jar" -d "$B/classes" $(find src "$B/gen" -name '*.java')

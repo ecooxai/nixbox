@@ -16,23 +16,24 @@ import java.util.*;
 public class Start extends Activity {
     static final int BACK = 0xfffbfaf6; private static final int LINE = 0xffe3e6e4, SOFT = 0xffedf3f1, INK = 0xff24384c, DIM = 0xff66788a, MINT = 0xff12756c, WHITE = 0xffffffff;
     private final Handler ui = new Handler(Looper.getMainLooper()); private int left = 6; private boolean waiting = true, seen;
-    private TextView go, note, cpu, gpu, gpuName, memory, battery, news; private ProgressBar cpuBar, batteryBar; private ScrollView scroll; private LinearLayout advanced, drivers, offer; private boolean checking; private volatile String use = ""; private final Runnable again = () -> new Thread(this::use, "gpu").start(); private volatile boolean busy;
+    private TextView go, note, cpu, gpu, gpuName, memory, battery, news; private ProgressBar cpuBar, batteryBar; private ScrollView scroll; private LinearLayout advanced, perms, drivers, offer; private TextView permsTitle; private String open = ""; private boolean checking; private volatile String use = ""; private final Runnable again = () -> new Thread(this::use, "gpu").start(); private volatile boolean busy;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); boolean stay = getIntent().getBooleanExtra("stay", false); if (Box.linux != null && !stay) { enter(false); return; }
         if (stay) waiting = false; getWindow().setDecorFitsSystemWindows(false); getWindow().setStatusBarColor(0); getWindow().setNavigationBarColor(BACK); setContentView(page()); int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS; getWindow().getInsetsController().setSystemBarsAppearance(light, light); if (installed(getIntent())) waiting = false;
-        if (!Box.ready(this) && getSystemService(ConnectivityManager.class).isActiveNetworkMetered()) waiting = false;   // 130 MB of somebody's mobile data: ask
+        if (!Box.ready(this) && getSystemService(ConnectivityManager.class).isActiveNetworkMetered()) waiting = false;   // 200 MB of somebody's mobile data: ask
         label(); if (b == null && !stay && Box.ready(this)) first();
     }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); installed(i); }
     @Override protected void onStart() { super.onStart(); seen = true; ui.post(tick); new Thread(this::watch, "status").start(); }
+    @Override protected void onResume() { super.onResume(); if (perms != null) perms(); }
     @Override protected void onStop() { seen = false; ui.removeCallbacks(tick); super.onStop(); }
     @Override public void onUserInteraction() { if (waiting && go != null) { waiting = false; label(); } }
 
     private final Runnable tick = new Runnable() { @Override public void run() { if (!waiting || !seen) return; label(); if (left-- <= 0) { waiting = false; enter(false); } else ui.postDelayed(this, 1000); } };
     private void label() {
         boolean there = Box.ready(this); go.setText("Linux desktop" + (waiting ? "  " + left : "")); go.setContentDescription(there ? "Launch the Linux desktop" : "Install and launch the Linux desktop");
-        note.setText(!there ? "The first start downloads Linux from GitHub, about " + (Settings.edition(this).equals("full") ? "300" : "130") + " MB." : waiting ? checking ? "Looking for updates…" : "Opens by itself. Touch anything to stay." : ""); note.setVisibility(note.getText().length() == 0 ? View.GONE : View.VISIBLE);
+        note.setText(!there ? "The first start downloads Linux from GitHub, about " + (Settings.edition(this).equals("full") ? "210" : "160") + " MB." : waiting ? checking ? "Looking for updates…" : "Opens by itself. Touch anything to stay." : ""); note.setVisibility(note.getText().length() == 0 ? View.GONE : View.VISIBLE);
     }
     private void enter(boolean update) { startActivity(new Intent(this, Main.class).putExtra("update", update)); finish(); overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out); }
 
@@ -78,12 +79,35 @@ public class Start extends Activity {
         LinearLayout f = column(); fact(f, "Phone", text(Phone.model(), 16, INK, true), text("Android " + Build.VERSION.RELEASE + "  ·  " + Phone.chip(), 13, DIM, false));
         fact(f, "Processor", text(Phone.cores(), 16, INK, true), cpu = text("…", 13, DIM, false), cpuBar = bar()); fact(f, "GPU", gpuName = text("…", 16, INK, true), gpu = text("…", 13, DIM, false));
         fact(f, "Memory", memory = text("…", 14, INK, false)); fact(f, "Battery", battery = text("…", 14, INK, false), batteryBar = bar()); p.addView(f, wide(dp(12)));
+        permsTitle = text("", 15, INK, true); permsTitle.setGravity(Gravity.CENTER_VERTICAL); permsTitle.setMinHeight(dp(56)); perms = column(); perms.setVisibility(getIntent().getBooleanExtra("permissions", false) ? View.VISIBLE : View.GONE); permsTitle.setOnClickListener(v -> { perms.setVisibility(perms.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE); perms(); toPerms(); }); p.addView(permsTitle, wide(0)); p.addView(perms); rule(p); if (perms.getVisibility() == View.VISIBLE) toPerms();
         TextView more = text("Advanced  ＋", 15, INK, true); more.setGravity(Gravity.CENTER_VERTICAL); more.setMinHeight(dp(56)); more.setContentDescription("Advanced, closed"); more.setOnClickListener(v -> { boolean open = advanced.getVisibility() != View.VISIBLE; advanced.setVisibility(open ? View.VISIBLE : View.GONE); more.setText(open ? "Advanced  －" : "Advanced  ＋"); more.setContentDescription(open ? "Advanced, open" : "Advanced, closed"); if (open) scroll.post(() -> scroll.smoothScrollTo(0, all.getHeight() - advanced.getHeight() - dp(140))); }); p.addView(more, wide(0));
         advanced = settings(); advanced.setVisibility(View.GONE); p.addView(advanced); p.addView(text("App " + version, 12, DIM, false), wide(dp(14)));
         FrameLayout mid = new FrameLayout(this); mid.addView(p, new FrameLayout.LayoutParams(Math.min(dp(600), d.widthPixels), -2, Gravity.CENTER_HORIZONTAL)); all.addView(mid);
         scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setVerticalScrollBarEnabled(false); scroll.addView(all); FrameLayout top = new FrameLayout(this); top.setBackgroundColor(BACK); top.addView(scroll); go = launch(); FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END); top.addView(go, at);
         top.setOnApplyWindowInsetsListener((v, i) -> { Insets x = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()); at.setMargins(0, x.top + dp(10), x.right + dp(16), 0); go.setLayoutParams(at); mid.setPadding(x.left, 0, x.right, x.bottom); return i; }); return top;
     }
+    // ---- Permissions ----
+    private void toPerms() { if (perms.getVisibility() == View.VISIBLE) permsTitle.post(() -> { Rect r = new Rect(); permsTitle.getDrawingRect(r); scroll.offsetDescendantRectToMyCoords(permsTitle, r); scroll.smoothScrollTo(0, r.top - dp(72)); }); }
+    /** Each with its state on the right; touched, it says why and offers to change it. */
+    private void perms() {
+        int on = 0; for (Perms.Item i : Perms.ALL) if (Perms.on(this, i.id)) on++; boolean there = perms.getVisibility() == View.VISIBLE; permsTitle.setText("Permissions  " + (there ? "－" : "＋")); permsTitle.setContentDescription("Permissions, " + on + " of " + Perms.ALL.length + " allowed, " + (there ? "open" : "closed"));
+        perms.removeAllViews(); if (there) for (Perms.Item i : Perms.ALL) {
+            boolean ok = Perms.on(this, i.id), mine = i.id.equals(open); LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL); r.setMinimumHeight(dp(48)); TextView s = text(Perms.state(this, i.id), 13, ok ? MINT : DIM, true);
+            r.addView(text(i.name, 14, INK, false), new LinearLayout.LayoutParams(0, -2, 1)); r.addView(s); r.setContentDescription(i.name + ", " + s.getText()); r.setOnClickListener(v -> { open = mine ? "" : i.id; perms(); }); rule(perms); perms.addView(r); if (!mine) continue;
+            String how = Perms.how(this, i.id); perms.addView(text(i.why + (how.isEmpty() ? "" : "\n\n" + how), 13, DIM, false)); boolean child = i.id.equals("children"), own = i.android.length > 0 && !i.id.equals("notifications") || i.id.equals("screen");
+            TextView b = button(child ? Perms.developer(this) ? "Open Developer options" : "Open About phone" : ok ? "Disable" : "Allow"); if (!ok) { b.setTextColor(WHITE); b.setBackground(box(MINT, 14)); } b.setOnClickListener(v -> change(i, ok, own));
+            if (child && Build.VERSION.SDK_INT < 34) { rule(perms); continue; } LinearLayout line; if (own && !i.id.equals("screen") && Perms.granted(this, i.id)) { TextView a = button("Android's settings"); a.setOnClickListener(v -> ask("Open Android's settings?", "Taking a permission back there ends NixBox, and Linux with it. Disable here does not.", "Open", () -> go(Perms.access(this, i.id)))); line = row(b, a); } else line = row(b);
+            LinearLayout.LayoutParams w = wide(dp(10)); w.bottomMargin = dp(14); perms.addView(line, w);
+        }
+    }
+    /** own: NixBox has a switch itself, so that disabling works at once and Linux goes on. */
+    private void change(Perms.Item i, boolean on, boolean own) {
+        if (own && on) { Perms.off(this, i.id, true); perms(); return; } Perms.off(this, i.id, false);
+        if (i.android.length > 0 && !Perms.granted(this, i.id)) requestPermissions(i.android, Arrays.asList(Perms.ALL).indexOf(i)); else if (!own) go(Perms.access(this, i.id)); perms();
+    }
+    private void go(Intent i) { try { startActivity(i); } catch (ActivityNotFoundException | SecurityException e) { try { startActivity(Perms.access(this, "")); } catch (ActivityNotFoundException x) { } } }
+    /** After two refusals Android no longer asks; then its own page is the only way. */
+    @Override public void onRequestPermissionsResult(int n, String[] p, int[] r) { if (p.length == 0) return; Perms.Item i = Perms.ALL[n]; if (Perms.granted(this, i.id)) { if (Box.self != null) Box.self.foreground(false); } else if (!shouldShowRequestPermissionRationale(p[0])) go(Perms.access(this, i.id)); perms(); }
     /** Buttons of which one is on. */
     private void choice(LinearLayout in, String title, String key, Object[] values, String[] names, Object def) {
         in.addView(text(title, 14, INK, true), wide(dp(14))); TextView[] all = new TextView[names.length]; Object now = Settings.of(this).getAll().get(key); if (now == null) now = def;
@@ -113,7 +137,7 @@ public class Start extends Activity {
         choice(c, "Resolution", "scale", new Object[] { 1, 2 }, new String[] { "0.5×  half\n" + w / 2 + " × " + h / 2, "1×  full\n" + w + " × " + h }, 2);
         List<Object> v = new ArrayList<>(List.of(0)); List<String> n = new ArrayList<>(List.of("Fastest")); for (float r : Settings.rates(getDisplay())) if (r > 45 && !v.contains(Math.round(r))) { v.add(Math.round(r)); n.add(Math.round(r) + ""); }
         choice(c, "Pictures a second", "fps", v.toArray(), n.toArray(new String[0]), 0);
-        choice(c, "Linux system", "edition", new Object[] { "full", "lite" }, new String[] { "With Chromium\nthe browser opens by itself", "Lite\nonly the desktop" }, "full");
+        choice(c, "Linux system", "edition", new Object[] { "full", "lite" }, new String[] { "Full\nwith dashboard and FFmpeg", "Lite\nonly the desktop" }, "full");
         c.addView(text("GPU driver", 14, INK, true), wide(dp(14))); drivers = column(); c.addView(drivers);
         c.addView(text("Updates", 14, INK, true), wide(dp(14))); TextView app = button("Check app"), sys = button("Check Linux"); app.setOnClickListener(x -> check("apk")); sys.setOnClickListener(x -> check("rootfs")); c.addView(row(app, sys), wide(dp(6)));
         c.addView(text("Something does not work?", 14, INK, true), wide(dp(14))); TextView copy = button("Copy report"), send = button("Share report"); copy.setOnClickListener(x -> Report.copy(this)); send.setOnClickListener(x -> Report.share(this));
@@ -149,7 +173,8 @@ public class Start extends Activity {
         List<View> v = new ArrayList<>(); if (a != null) { TextView b = button("Update app"); b.setOnClickListener(x -> { app(a); }); v.add(b); } if (r != null) { TextView b = button("Update Linux"); b.setOnClickListener(x -> enter(true)); v.add(b); }
         TextView no = button("Not now"); no.setOnClickListener(x -> { SharedPreferences.Editor e = Settings.of(this).edit(); if (a != null) e.putString("not-apk", a.version); if (r != null) e.putString("not-rootfs", r.version); e.apply(); enter(false); }); v.add(no); offer.addView(row(v.toArray(new View[0])), wide(dp(12))); scroll.smoothScrollTo(0, 0);
     }
-    private void ask(String title, String s, Runnable yes) { ui.post(() -> { if (!isFinishing()) new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(title).setMessage(s).setPositiveButton("Update", (d, w) -> yes.run()).setNegativeButton("Not now", null).show(); }); }
+    private void ask(String title, String s, Runnable yes) { ask(title, s, "Update", yes); }
+    private void ask(String title, String s, String button, Runnable yes) { ui.post(() -> { if (!isFinishing()) new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle(title).setMessage(s).setPositiveButton(button, (d, w) -> yes.run()).setNegativeButton("Not now", null).show(); }); }
     private void app(Release r) {
         if (busy) return; busy = true; new Thread(() -> { File f = new File(getCacheDir(), "update.apk"); try { r.get(f, p -> tell("Downloading the app: " + p + "%")); tell("Waiting for Android to install it"); Release.install(this, f); } catch (IOException | RuntimeException e) { tell("Could not update: " + e.getMessage()); } finally { f.delete(); busy = false; } }, "app").start();
     }

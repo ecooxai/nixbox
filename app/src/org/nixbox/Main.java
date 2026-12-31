@@ -1,7 +1,6 @@
 package org.nixbox;
 import android.app.Activity;
 import android.content.*;
-import android.net.Uri;
 import android.os.*;
 import android.text.InputType;
 import android.view.*;
@@ -16,20 +15,19 @@ public class Main extends Activity implements SurfaceHolder.Callback {
         super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); view = new Screen(this); view.getHolder().addCallback(this);
         text = new TextView(this); text.setTextColor(0xffffffff); text.setTextSize(18); text.setGravity(Gravity.CENTER);
         FrameLayout f = new FrameLayout(this); f.addView(view); LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL); c.setGravity(Gravity.CENTER); int pad = (int) (24 * getResources().getDisplayMetrics().density); c.setPadding(pad, pad, pad, pad); c.addView(text);
-        help = new LinearLayout(this); help.setGravity(Gravity.CENTER); Button copy = new Button(this), share = new Button(this); copy.setText("Copy report"); share.setText("Share report"); copy.setOnClickListener(v -> Report.copy(this)); share.setOnClickListener(v -> Report.share(this)); help.addView(copy); help.addView(share); c.addView(help);
+        help = new LinearLayout(this); help.setGravity(Gravity.CENTER); Button copy = new Button(this), share = new Button(this), perms = new Button(this); perms.setText("Permissions"); perms.setOnClickListener(v -> startActivity(new Intent(this, Start.class).putExtra("stay", true).putExtra("permissions", true))); copy.setText("Copy report"); share.setText("Share report"); copy.setOnClickListener(v -> Report.copy(this)); share.setOnClickListener(v -> Report.share(this)); help.addView(copy); help.addView(share); help.addView(perms); c.addView(help);
         f.addView(c); setContentView(f); view.requestFocus();
         getWindow().setDecorFitsSystemWindows(false); hideBars(); Box.onStatus = () -> { text.setText(Box.status); text.setVisibility(Box.status.isEmpty() ? View.GONE : View.VISIBLE); help.setVisibility(Box.trouble && !Box.status.isEmpty() ? View.VISIBLE : View.GONE); }; Box.onStatus.run();
-        List<String> want = new ArrayList<>(); for (String p : new String[] { "android.permission.RECORD_AUDIO", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS" }) if (checkSelfPermission(p) != 0) want.add(p);
-        if (!want.isEmpty()) requestPermissions(want.toArray(new String[0]), 1); else begin();
+        Perms.fresh(); begin();
         getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::toggleKeyboard);
     }
     /** "Settings" in the notification: the start page, in front of the desktop. */
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("settings", false)) startActivity(new Intent(this, Start.class).putExtra("stay", true)); }
-    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { begin(); }
-    private void begin() {
-        startForegroundService(new Intent(this, Box.class).putExtra("update", getIntent().getBooleanExtra("update", false)));
-        if (!Environment.isExternalStorageManager() && !getPreferences(0).getBoolean("asked", false)) { getPreferences(0).edit().putBoolean("asked", true).apply(); try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); } catch (ActivityNotFoundException e) { } }
-    }
+    @Override protected void onResume() { super.onResume(); Perms.front(this, true); }
+    @Override protected void onPause() { Perms.front(this, false); super.onPause(); }
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { if (p.length == 0) Perms.fresh(); else Perms.answered(this); }
+    @Override protected void onActivityResult(int c, int r, Intent i) { if (c != 2) return; if (r == RESULT_OK && i != null) Perms.projection = i; Perms.answered(this); }
+    private void begin() { startForegroundService(new Intent(this, Box.class).putExtra("update", getIntent().getBooleanExtra("update", false))); }
     private void hideBars() { WindowInsetsController c = getWindow().getInsetsController(); if (c != null) { c.hide(WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); } }
     @Override public void onWindowFocusChanged(boolean f) { if (f) { hideBars(); Clip.give(this); view.postDelayed(() -> Clip.give(this), 400); } }
     private void toggleKeyboard() { InputMethodManager m = getSystemService(InputMethodManager.class); WindowInsets i = view.getRootWindowInsets(); if (i != null && i.isVisible(WindowInsets.Type.ime())) m.hideSoftInputFromWindow(view.getWindowToken(), 0); else { view.requestFocus(); m.showSoftInput(view, 0); } }

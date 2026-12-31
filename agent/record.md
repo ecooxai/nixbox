@@ -127,3 +127,26 @@ Found and fixed:
 
 **Not known**: why Linux ends with code 137 on the Helio G99 of issue 1. It was not reproduced. 137 is a kill from outside; Android's limit on child processes is a guess. The report should tell.
 Kernels without pidfd_open (an emulated 4.14) still start no service.
+
+## 2026-12-31: NixBox Dev 0.2.7
+
+New: the dashboard (its own repository, `../bdash`, written in Blood with BloodUI), started 2 s after the desktop; FFmpeg in the full edition, Chromium out of it; `/AGENTS.md` and `~/AGENTS.md`, which the dashboard's agents are told to read first; permissions asked when needed, with a list above Advanced; `phone location` and `phone record`; the release `nixbox-dev`; marks on the icons of Beta and Dev.
+
+- **Camera, microphone and location are switched off inside NixBox**, not in Android: taking a permission back there kills the app, and Linux with it.
+- **Ports**: Android hides /proc/net, so the core notes each listen() in /run/nixbox/listeners.
+- **Aurora froze** when the top bar was clicked fast. The images here carry a fixed build made with AURORA_DIR; the release v0.6.8 does not have it.
+- **The same Aurora build**: windows without focus have dark icons; Alt+Tab shows every app in the order of the top bar with only the chosen one large; a long press or right click on an icon offers Close window, Close app and Move to a workspace; the start menu shows names only.
+- **Aurora for ARM64** needs a C compiler for the host too (build scripts). Check with cmp that the binary really differs from the release: the first image had the old one.
+- An image has absolute links; only unpack.c puts the root in front of them. A test that copies an image has to do the same, or X finds no keyboard rules.
+
+| Check | Result |
+|---|---|
+| Image on an emulated ARM64 6.12 machine (QEMU, CPU drawing) | systemd, sshd, X, Aurora and the dashboard run, no failed units; all four tabs seen |
+| Dashboard at rest, same machine | 2 ticks in 10 s, 28 MB |
+| Dashboard on x64, bdash/tests/ui.sh | 23 of 23 |
+| App on an x64 emulator, Android 16, with a stand-in for the core | permission list, questions on demand, location, screen film |
+| tests/image.sh, full and lite | pass |
+| Aurora, 7 windows, 350 quick clicks on the bar, before and after | 0.35 s and 0.32 s of CPU; Alt+Tab 84 times 0.36 s and 0.38 s; at rest 0; 14 to 15 MB |
+| Core on the ARM64 machine: calls, owners, as nixbox and root | 0 wrong; `phone location` with a stand-in; opening ~/Android asks for the files |
+
+**Not tried**: a real phone; camera pictures; `phone record` from Linux; Android 13 to 15.

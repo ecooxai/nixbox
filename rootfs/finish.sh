@@ -1,6 +1,6 @@
 #!/bin/bash
 # Turns the installed packages into the root file system of the app: our files, users, no ballast, one archive.
-# EDITION=full adds Chromium, which opens with the desktop; EDITION=lite is the desktop alone. Runs nothing of ARM64: pacman of x86-64
+# EDITION=full adds the dashboard, which opens with the desktop, and the latest FFmpeg; EDITION=lite is the desktop alone. Runs nothing of ARM64: pacman of x86-64
 # installs the packages, and what their scripts would do is done here.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); W=${NIX_WORK:-$HOME/nixbox-work}; E=${EDITION:-full}; O=$W/image-$E; VERSION=${VERSION:-$(date +%Y.%m.%d)}; [[ $E == full || $E == lite ]]
@@ -20,8 +20,8 @@ docker run --rm -v "$O:/new" -v "$W/pkgcache:/cache" -v "$A:/aurora" ghcr.io/arc
   printf "[options]\nArchitecture = aarch64\nDisableSandbox\nSigLevel = Required DatabaseOptional\n" > /tmp/p.conf; for r in core extra alarm aur; do printf "[$r]\nServer = http://mirror.archlinuxarm.org/\$arch/\$repo\n" >> /tmp/p.conf; done
   mkdir -p /tmp/hooks; for h in $(cd /new/usr/share/libalpm/hooks; ls); do ln -s /dev/null /tmp/hooks/$h; done
   P="pacman --root /new --config /tmp/p.conf --cachedir /cache --gpgdir $K --hookdir /tmp/hooks --noconfirm"
-  [ "$1" = lite ] || $P -S --noscriptlet --needed chromium 2>&1 | grep -vE "chroot|call to execv|command failed|downloading|^\(|^:: |^$" || true
-  [ "$1" = lite ] || $P -Q chromium
+  [ "$1" = lite ] || $P -S --noscriptlet --needed ffmpeg 2>&1 | grep -vE "chroot|call to execv|command failed|downloading|^\(|^:: |^$" || true
+  [ "$1" = lite ] || $P -Q ffmpeg
   # Taken out through pacman, so that its database stays true and pkg can bring them back. Nothing we run needs them, and LLVM only the Mesa of Arch.
   for p in python binutils llvm-libs; do $P -Q $p >/dev/null 2>&1 && $P -Rdd --noscriptlet $p >/dev/null 2>&1; done; ! $P -Q llvm-libs 2>/dev/null
   glib-compile-schemas /new/usr/share/glib-2.0/schemas; update-mime-database /new/usr/share/mime >/dev/null 2>&1; update-desktop-database /new/usr/share/applications
@@ -29,6 +29,8 @@ docker run --rm -v "$O:/new" -v "$W/pkgcache:/cache" -v "$A:/aurora" ghcr.io/arc
   cd /aurora; PATH=/tmp/bin:$PATH NO_RESTART=1 sh ./install.sh >/dev/null 2>&1 || true; test -x /usr/local/bin/aurora-wm; test -x /usr/bin/aurora-wm-session
   cp -a /usr/local/. /new/usr/local/; cp /usr/bin/aurora-wm-session /new/usr/bin/; cp /usr/share/applications/aurora* /new/usr/share/applications/; cp /etc/fonts/conf.d/*aurora* /new/etc/fonts/conf.d/; mkdir -p /new/usr/share/xsessions; cp /usr/share/xsessions/aurora* /new/usr/share/xsessions/' _ "$E"
 sudo cp -r --no-preserve=ownership "$HERE/files/." "$O/"
+# The dashboard, from its own repository beside this one
+[ $E = lite ] || { D=${BDASH:-$HERE/../../bdash}; [ -x "$D/out/arm64/bdash" ] || ARCH=arm64 "$D/build.sh"; sudo env ARCH=arm64 DESTDIR="$O" "$D/install.sh" /usr; }
 [ -e "$W/out/mesa/usr/lib/nixbox/mesa-ours" ] && sudo rm -f "$O"/usr/lib/libgallium-*.so && sudo cp -a --no-preserve=ownership "$W/out/mesa/." "$O/"
 [ -d "$W/out/xdriver" ] && sudo cp -a --no-preserve=ownership "$W/out/xdriver/." "$O/"
 T="--target=aarch64-linux-gnu -fuse-ld=lld -s -nostdlib -Wno-incompatible-library-redeclaration"; R=$W/rootfs
@@ -36,18 +38,17 @@ clang-15 $T -shared -fPIC -Os -o "$W/out/libpkgroot.so" "$HERE/src/pkgroot.c"; c
 clang-15 $T --sysroot="$R" -O2 -fPIE -pie -Wl,-dynamic-linker,/lib/ld-linux-aarch64.so.1 -o "$W/out/clipboard" "$R"/usr/lib/{Scrt1,crti}.o "$HERE/src/clipboard.c" -L"$R/usr/lib" -lX11 -lXfixes -lc "$R/usr/lib/crtn.o"
 sudo install -m755 "$W/out/"{libpkgroot.so,libmanager.so,clipboard} "$O/usr/lib/nixbox/"; sudo "$HERE/units.sh" "$O"
 sudo bash -ec 'cd "$1"; E=$2
-  echo "$3-$E" > usr/lib/nixbox/version; [ $E = lite ] || printf "# Opens with the desktop. Edit it, or empty it to start with the desktop alone.\nchromium --start-maximized &\n" > usr/lib/nixbox/autostart
+  echo "$3-$E" > usr/lib/nixbox/version; [ $E = lite ] || printf "# Opens with the desktop. Edit it, or empty it to start with the desktop alone.\nbdash &\n" > usr/lib/nixbox/autostart
   if ! grep -q ^nixbox: etc/passwd; then
     echo "nixbox:x:1000:1000::/home/nixbox:/bin/bash" >> etc/passwd; echo "nixbox:x:1000:" >> etc/group; echo "nixbox:!*::" >> etc/gshadow; sed -i "s/^wheel:x:\([0-9]*\):.*/wheel:x:\1:nixbox/" etc/group; sed -i "s/^\(wheel:[^:]*:[^:]*\):.*/\1:nixbox/" etc/gshadow
     echo "nixbox:$(openssl passwd -6 nixbox):20000:0:99999:7:::" >> etc/shadow
   fi
-  mkdir -p home/nixbox/.config android run/user/1000 run/nixbox var/log/nixbox; cp -r etc/skel/.bash* home/nixbox/; ln -sfn /android/storage home/nixbox/Android; chmod 700 home/nixbox; chown -R -h 1000:1000 home/nixbox run/user/1000 var/log/nixbox
+  mkdir -p home/nixbox/.config android run/user/1000 run/nixbox var/log/nixbox; cp -r etc/skel/.bash* home/nixbox/; ln -sfn /android/storage home/nixbox/Android; cp usr/lib/nixbox/AGENTS.home.md home/nixbox/AGENTS.md; chmod 700 home/nixbox; chown -R -h 1000:1000 home/nixbox run/user/1000 var/log/nixbox
   chown 0:0 etc/sudoers.d/nixbox; chmod 440 etc/sudoers.d/nixbox; echo nixbox > etc/hostname; printf "127.0.0.1 localhost nixbox\n::1 localhost\n" > etc/hosts; rm -rf tmp/* etc/pacman.d/gnupg/S.* etc/ld.so.cache
   sed -i "s/^#\?DisableSandbox.*//; s/^\[options\]/[options]\nDisableSandbox\nParallelDownloads = 5/; s/^CheckSpace/#CheckSpace/" etc/pacman.conf
   sed -i "s|^#\?NoExtract.*|NoExtract = usr/share/man/* usr/share/doc/* usr/share/gtk-doc/* usr/share/info/* usr/share/locale/* !usr/share/locale/locale.alias usr/share/gir-1.0/* usr/share/i18n/locales/* !usr/share/i18n/locales/en_US|" etc/pacman.conf
   rm -rf usr/share/{man,doc,gtk-doc,info,gir-1.0,i18n/locales/[!e]*,help,zsh,fish,vim} usr/include usr/lib/*.a usr/lib/*.o usr/lib/udev/hwdb* usr/lib/systemd/{boot,catalog} usr/lib/{cmake,pkgconfig,girepository-1.0} usr/share/{pkgconfig,cmake,iso-codes,glib-2.0/codegen} var/cache/* var/log/*.log usr/lib/firmware usr/lib/libteflon.so boot/* var/lib/pacman/sync etc/ssh/ssh_host_*
   find usr/share/locale -mindepth 1 -maxdepth 1 -type d ! -name "en*" -exec rm -rf {} +
-  [ ! -d usr/lib/chromium/locales ] || find usr/lib/chromium/locales -name "*.pak*" ! -name "en-*" -delete
   mkdir -p var/log/nixbox var/cache/pacman/pkg; rm -rf dev/* proc/* sys/*; rmdir proc sys; ln -s /proc proc; ln -s /sys sys; mkdir -p dev/shm
   for n in null zero full random urandom tty ptmx pts kgsl-3d0 dma_heap ion; do ln -s /dev/$n dev/$n; done; ln -s /proc/self/fd dev/fd; for i in 0:stdin 1:stdout 2:stderr; do ln -s /proc/self/fd/${i%%:*} dev/${i##*:}; done
   rm -rf android/storage; ln -s /storage/emulated/0 android/storage; : > etc/machine-id; rm -f etc/resolv.conf; printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" > etc/resolv.conf' _ "$O" "$E" "$VERSION"

@@ -2,7 +2,7 @@
 # Prepares the system and becomes systemd; the app runs it as root. It stays until the app ends it.
 export PATH=/usr/local/bin:/usr/bin HOME=/root LANG=C.UTF-8; unset LD_PRELOAD ANDROID_DATA ANDROID_ROOT TMPDIR
 L=/var/log/nixbox; mkdir -p $L /run/nixbox
-rm -rf /tmp/.X0-lock /tmp/.X11-unix /dev/shm/.sysv-* /dev/shm/pulse-* /run/nixbox/{cgroup,cgid,env,mic}
+rm -rf /tmp/.X0-lock /tmp/.X11-unix /dev/shm/.sysv-* /dev/shm/pulse-* /run/nixbox/{cgroup,cgid,env,mic,listeners} /run/nixbox/phone.*
 chmod -R u+rwX /run/systemd /run/user 2>/dev/null; find /run -mindepth 1 -maxdepth 1 ! -name nixbox -exec rm -rf {} +       # it is on the disk here, and has to start empty
 mkdir -p /run/{user/1000,dbus,lock,nixbox/cgroup,nixbox/cgid} /tmp/.X11-unix /tmp/.ICE-unix /dev/shm; chown 1000:1000 /run/user/1000
 chmod 700 /run/user/1000; chmod 1777 /tmp /tmp/.X11-unix /tmp/.ICE-unix /dev/shm; echo $$ > /run/nixbox/init.pid

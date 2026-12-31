@@ -1,0 +1,16 @@
+#!/bin/bash
+# What the phone can do for Linux: where it is, and a film of its whole screen. The app answers in /run/nixbox/phone.<number>
+R=/run/nixbox; I=$$; A=$R/phone.$I
+use() { echo "phone location        latitude, longitude and accuracy in metres"; echo "phone record [FILE]   film the phone's screen into an MP4, until Ctrl+C"; }
+say() { [ -p $R/phone-wanted ] || { echo "phone: this version of the app cannot do that" >&2; exit 1; }; echo "$1 $I" > $R/phone-wanted; }
+answer() { for ((i = 0; i < $2 * 5; i++)); do [ -e "$1" ] && { read -r ok rest < "$1"; rm -f "$1"; [ "$ok" = ok ] && return; echo "phone: $rest" >&2; return 1; }; sleep .2; done; echo "phone: no answer from the app" >&2; return 1; }
+rm -f $A $A.end $A.mp4; trap 'rm -f $A $A.end $A.mp4' EXIT
+case ${1:-} in
+  location) say location; answer $A 190 || exit 1; echo "$rest" ;;
+  record) F=${2:-$HOME/phone-$(date +%Y%m%d-%H%M%S).mp4}; [ -d "$(dirname "$F")" ] && [ ! -d "$F" ] || { echo "phone: cannot write $F" >&2; exit 1; }
+    trap 'say stop; exit 1' INT TERM; say record; answer $A 130 || exit 1
+    trap 'say stop' INT TERM; echo "Filming the phone's screen. Ctrl+C ends it."; while [ ! -e $A.end ]; do sleep .3; done; trap '' INT TERM
+    answer $A.end 1 && mv "$A.mp4" "$F" && echo "$F" ;;
+  -h|--help) use ;;
+  *) use >&2; exit 2 ;;
+esac
