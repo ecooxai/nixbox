@@ -5,6 +5,6 @@
 --ignore-gpu-blocklist
 --ozone-platform=x11
 --touch-events=enabled
-# Android lets no app make namespaces or seccomp filters of its own, which Chromium's sandbox is made of
+# Only for a NixBox without namespaces: the session leaves these two out where Chrome's own sandbox works
 --no-sandbox
 --test-type

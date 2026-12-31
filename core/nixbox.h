@@ -2,7 +2,8 @@
 #include "sys.h"
 #define PATHLEN 4096
 #define ID_USER 1000            // the user nixbox
-enum { RUID, EUID, SUID, RGID, EGID, SGID, CG /* the number of its control group */, IDS };
+enum { RUID, EUID, SUID, RGID, EGID, SGID, CG /* the number of its control group */, UNS /* and of its user namespace */, IDS };
+#define NS_FLAGS 0x7e020000u     // of clone and unshare: all namespaces but time
 #define CGROUPS "/run/nixbox/cgroup"             // where /sys/fs/cgroup is
 #define MANAGER "/usr/lib/systemd/systemd"
 struct state {
@@ -28,6 +29,42 @@ const char *behind(char *out, const char *host);
 int fd_path(int fd, char *out, int size);
 int strip_root(char *path, int len);   // host path to guest path, in place; the new length
 long sysv(int nr, const long *a);
+int guest_filtered(void);
+u32 guest_verdict(int nr, const long *a, u64 pc);
+long guest_seccomp(u32 op, u32 flags, const struct sock_fprog *p);
+int guest_pack(void);
+void guest_unpack(int fd);
+const char *root_of(const char *path);
+int ns_root(void);                      // whether this program may do what root may
+int ns_mounts(void);
+u32 ns_net(void);
+u32 ns_ipc(void);
+const char *ns_host(void);
+int ns_sethost(const char *s, u64 n);
+void ns_dropcaps(void);
+u32 ns_seen(u32 uid);
+void ns_ids(void);
+long ns_unshare(u32 flags);
+long ns_clone(u32 flags, u64 *x16);
+void clone_ns(void);
+int ns_out(char *path, int len);
+long ns_path(char *out, int dirfd, const char *path, int follow);
+long ns_args(int nr, long *a, char *b, char *c);
+long ns_mount(const char *src, const char *target, const char *type, u64 flags, const char *data);
+long ns_umount(const char *target, int flags);
+long ns_setattr(int d, const char *path, u32 flags, const u64 *attr);
+long ns_pivot(const char *top, const char *old);
+long ns_chroot(const char *path);
+long ns_open(int d, const char *h, long flags);
+#define NS_FILE "/proc/self/status"
+#define NO_NS_FILE(r) (((r) == -ENOENT || (r) == -EACCES) && (k = ns_file(d, h)))
+u64 ns_file(int d, const char *h); long ns_link(int d, const char *h, char *out);
+long ns_netlink(long type);
+long ns_answer(int fd, const void *question, long n);
+long ns_reach(const void *addr, int len);
+int ns_pack(int fd);
+void ns_unpack(int fd);
+int ns_any(void); u32 ns_init(void); int ns_count(int nr, long *a, long *r);
 int init_pid(void);
 long cgroup_open(int d, const char *h, long flags);
 void cgroup_made(int d, const char *h);

@@ -9,5 +9,7 @@ case $NIXBOX_GPU in
         for f in {~/.local/pkg,}/usr/lib/chromium/vk_swiftshader_icd.json; do [ ! -e $f ] || VK_DRIVER_FILES=$f; done;;   # Chromium's own, for WebGL
     *) export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/freedreno_icd.aarch64.json MESA_LOADER_DRIVER_OVERRIDE=zink;;
 esac
-export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_DISABLE_UTILITY_SANDBOX=1 MOZ_DISABLE_GPU_SANDBOX=1 MOZ_USE_XINPUT2=1
+export MOZ_USE_XINPUT2=1
+# Firefox's own sandbox needs the namespaces of NixBox's core; an older app has none
+[ -e /proc/self/ns/user ] || export MOZ_DISABLE_CONTENT_SANDBOX=1 MOZ_DISABLE_GMP_SANDBOX=1 MOZ_DISABLE_RDD_SANDBOX=1 MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1 MOZ_DISABLE_UTILITY_SANDBOX=1 MOZ_DISABLE_GPU_SANDBOX=1
 export XDG_DATA_DIRS=/home/nixbox/.local/pkg/usr/share:/usr/local/share:/usr/share

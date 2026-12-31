@@ -1,5 +1,5 @@
 // Calls the core fills in or keeps from the phone's kernel: starting programs with a process handle and waiting through it (kernels before 5.4),
-// a limit of processes that must not count for all (rtkit), and System V shared memory that is deleted at once and attached again for each picture (Mesa).
+// limits that must not count, of processes for all (rtkit) and of real-time work (Firefox), and System V shared memory that is deleted at once and attached again for each picture (Mesa).
 // Build with aarch64-linux-gnu-gcc -static -pthread, run it in the guest: calls
 #define _GNU_SOURCE
 #include <errno.h>
@@ -13,9 +13,12 @@
 #include <sys/ipc.h>
 #include <sys/resource.h>
 #include <sys/shm.h>
+#include <sys/socket.h>
+#include <linux/netlink.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 static int bad; static void ck(const char *n, int ok) { printf("%s %s\n", ok ? "PASS" : "FAIL", n); bad += !ok; }
 
@@ -42,7 +45,15 @@ int main(int n, char **v) {
     ck("800 programs started with a handle, and waited for through it", !wrong); ck("waiting for a handle that is none", waitid(3, -1, 0, WEXITED) == -1 && (errno == EBADF || errno == EINVAL));
     struct statx x; struct stat y; ck("statx as stat", !syscall(SYS_statx, AT_FDCWD, "/", 0, 0x7ff, &x) && !stat("/", &y) && x.stx_ino == y.st_ino && x.stx_mode == y.st_mode && x.stx_mtime.tv_sec == y.st_mtime && x.stx_nlink == y.st_nlink);
     struct rlimit r = { 3, 3 }, o = { 0 }; ck("a limit of 3 processes", !setrlimit(RLIMIT_NPROC, &r) && !prlimit(0, RLIMIT_NPROC, &r, &o) && o.rlim_cur); ck("stops no thread", !pthread_create(t, 0, nothing, 0)); pthread_join(t[0], 0);
+    r = (struct rlimit){ 50000, 200000 }; ck("a limit of real-time work is taken and does not count", !setrlimit(RLIMIT_RTTIME, &r) && !prlimit(0, RLIMIT_RTTIME, &r, 0) && !getrlimit(RLIMIT_RTTIME, &o) && o.rlim_cur == RLIM_INFINITY);
     getrlimit(RLIMIT_NOFILE, &r); r.rlim_cur = 99; ck("other limits count", !setrlimit(RLIMIT_NOFILE, &r) && !getrlimit(RLIMIT_NOFILE, &o) && o.rlim_cur == 99);
+
+    int so = fork(); if (!so) { int n = socket(AF_NETLINK, SOCK_RAW, 0), b = socket(AF_NETLINK, SOCK_RAW, 9), w = errno, u = socket(AF_UNIX, SOCK_STREAM, 0), t = socket(AF_INET, SOCK_STREAM, 0); _exit(!(n >= 0 && b < 0 && w == EPROTONOSUPPORT && u >= 0 && t >= 0)); }
+    int sw; waitpid(so, &sw, 0); ck("sockets: netlink, none for audit, the usual ones", !sw);
+
+    long most = 0; int made = 0; for (int i = 0; i < 10; i++) { struct timespec t, u; clock_gettime(CLOCK_MONOTONIC, &t); long c = syscall(SYS_clone, 0x10000000 | SIGCHLD, 0, 0, 0, 0); if (!c) _exit(0); clock_gettime(CLOCK_MONOTONIC, &u); if (c > 0) { made++; waitpid(c, 0, 0); }
+        long d = (u.tv_sec - t.tv_sec) * 1000 + (u.tv_nsec - t.tv_nsec) / 1000000; if (d > most) most = d; }
+    ck("a process with its own users that ends at once is not waited for", made == 10 && most < 300); if (most >= 300 || made < 10) printf("  %d made, the slowest %ld ms\n", made, most);
 
     int id = shmget(IPC_PRIVATE, 40000, IPC_CREAT | 0600); char *p = shmat(id, 0, 0), *q; p[5] = 77; ck("shared memory: another program attaches it", !other(id, 1));
     shmctl(id, IPC_RMID, 0); ck("deleted, attached 20 times by another", !other(id, 20)); ck("and once more", !other(id, 3));

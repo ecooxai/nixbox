@@ -21,8 +21,8 @@ Read `~/AGENTS.md` too: it holds the user's own wishes, and they go before this 
 
 ## What is different here
 
-- No Docker, kernel modules, namespaces or real root. `sudo` works without a password, but only inside this Linux.
-- Browsers and Electron programs need `--no-sandbox`. Chromium's switches are in `~/.config/chromium-flags.conf`.
+- No Docker, kernel modules or real root. Namespaces (`unshare`, `bwrap`) are imitated: they change what a program sees, but are no wall against hostile code; all processes stay visible (the first one of a process namespace is number 1 for the others in it), and `setns`/`nsenter` do not work. `sudo` works without a password, but only inside this Linux.
+- Firefox, Chrome and Chromium run with their own sandbox. If an Electron program does not start, try `--no-sandbox`. Chromium's switches are in `~/.config/chromium-flags.conf`.
 - Ports below 1024 are moved up: SSH listens on 8022.
 - `DISPLAY` is `:0`. The GPU driver is in `$NIXBOX_GPU`: `kgsl` (Snapdragon: Vulkan and OpenGL), `virgl` (OpenGL only) or `cpu`.
 - The phone's own files are in `~/Android`, if the user allowed it. They are the user's real photos and documents: change or delete nothing there unless asked.

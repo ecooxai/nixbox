@@ -150,3 +150,56 @@ New: the dashboard (its own repository, `../bdash`, written in Blood with BloodU
 | Core on the ARM64 machine: calls, owners, as nixbox and root | 0 wrong; `phone location` with a stand-in; opening ~/Android asks for the files |
 
 **Not tried**: a real phone; camera pictures; `phone record` from Linux; Android 13 to 15.
+
+## 2026-12-31: NixBox Dev 0.2.8, two NixBox apps at the same time
+
+0.2.7 stayed at "Starting the desktop" on a Motorola XT2533-4 (SM7435, Android 16, kernel 6.6) while NixBox Beta ran. X also listens on the abstract name `@/tmp/.X11-unix/X0`. Abstract names are one space for all apps of a phone, so the second X found it taken ("server already running") and ended. It could happen with any two of NixBox, Beta and Dev; 0.2.7 did not bring it. The core now ends each abstract name with "~" and the number of the app, and takes that off again where a program asks for the name.
+
+| Check | Result |
+|---|---|
+| Emulated ARM64, name held by another program, old core | no X, as on the phone |
+| The same, new core; and new core with the name free | desktop and dashboard run, no failed units |
+| tests/names.c there, as nixbox and as root | 0 wrong |
+| The phone, Beta left running | desktop and dashboard seen after about 10 s |
+
+Two NixBox at once still share the ports: only the first gets 8022 for ssh.
+
+### Firefox ended after a while on x.com and Google (same phone, 0.2.8 not yet with this fix)
+
+It was killed, it did not crash: exit status 152, SIGXCPU. Once a page has sound, Firefox sets RLIMIT_RTTIME to 50 ms for all of itself and asks rtkit for a real-time thread. rtkit can give none here, but Firefox's GPU thread (`zfq0`, Mesa's zink) was seen as SCHED_FIFO 50 for moments; nothing in the guest can set that, so it is taken to be the phone's graphics driver. More than 50 ms of that and the kernel kills Firefox. The core now takes the limit without setting it, as with RLIMIT_NPROC.
+
+| Check on the phone | Result |
+|---|---|
+| Firefox from the desktop's session, x.com and Google | ended with 152 after 8 s; a second time alive after 40 s |
+| A page with sound and much drawing, 22 s, as it is | 152 after 14 s, 152 after 18 s, alive |
+| The same, the limit kept away by a preloaded library | alive 3 of 3 |
+| tests/calls.c with the new core | 0 wrong; with the old one the new check fails |
+
+### Sandboxes: filters and namespaces (0.2.8)
+
+This kernel has no user namespaces, no pid namespaces and no Landlock (`/proc/config.gz`). Seccomp filters work.
+
+- `core/guest.c`: a program's filter goes to the kernel with a head that lets the core's own calls pass; the core judges the calls it does itself by the same program. Over exec the filters travel in a memfd.
+- `core/ns.c`: user, mount, net, uts and ipc namespaces as bookkeeping of the core; cgroup only in name. In a pid namespace made by clone the first process is number 1 (`count()`: a filter more, only there); Chrome checks for that, and for `/proc/self/ns/*`, which Android hides. The mount table is a shared file in `/run/nixbox/ns`. `setns` is refused.
+- Programs under `/usr/lib/systemd` keep the old answers (`plain()`), so units start as before.
+- **No wall:** the kernel knows nothing of these namespaces, and code that jumps to the core's own syscall instruction passes the filters.
+- bwrap puts the old magic 0xC0ED0000 in its mount flags and names targets by `/proc/self/fd/N`. A mount over another one hides it, also when the root moves.
+
+| Check on the phone, new core started by adb (run-as), app not installed | Result |
+|---|---|
+| tests/spaces.sh (unshare, chroot, bwrap, bwrap in bwrap, 40 bwrap, 8 at once) | 0 wrong; a start with bwrap 31 ms, without 5 ms |
+| tests/filters.c, calls.c, names.c | 0 wrong; a stat with 3 filters 4.7 us |
+| Firefox window with its sandbox, sound and drawing, 26 s; drawing only, 17 s | alive; WebGL and canvas right, 47 fps, no bar; a second filter on its child processes |
+
+| Chrome 159 with its sandbox: page without a window; window on the phone's GPU | page right; WebGL on Turnip Adreno 710, pixel right; 3 filters on page processes, 1 without its sandbox |
+
+Before (core of 1220c30) and after, big cores, best of 4 runs of 7: getpid, read, mmap, socket as before; stat, open, access, create a file within 15 % either way, runs differ as much; a thread, fork, starting a program 3 to 5 % slower. Browsers: see the numbers below.
+
+- A build that failed left the old core in place, and tests then passed on that: `core/build.sh` now deletes its output first.
+- In the filter, calls that come after "These trap wherever they come from" also catch the core's own: a check for `socket` there killed Chrome (tests/calls.c has a test now).
+- Chrome's GPU process crashes without a window (`--headless` with the GPU switches), also on the core before this.
+- Firefox started 0.7 s later than before, with the same processor time: it makes a process with its own users that ends at once, and `ns_started` waited the full half second for it, as an ended process is there until its parent takes note. Now one without a readable environment counts as ended (test in tests/calls.c). Start to page after that, 10 each: 2.59 s before, 2.56 s now.
+- Linux was in UTC whatever the phone's zone. The app now sets `/etc/localtime` (`Box.zone`) and follows changes, unless another zone was chosen in Linux. Found while X refused a Google login ("not allowed to log in at this time", said by X's own page after Google's part); whether the zone had to do with it is not known.
+- Images switch the browsers' sandboxes on only when `/proc/self/ns/user` exists, so a new Linux in an old app still works.
+
+In the installed app (untrusted_app domain, 0.2.8): bwrap, Chrome and Firefox with their sandboxes work. **Not tried**: Electron.

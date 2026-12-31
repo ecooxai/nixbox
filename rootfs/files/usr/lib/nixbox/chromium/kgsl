@@ -8,6 +8,6 @@
 --touch-events=enabled
 # Room for the shaders of big WebGPU games: 80 MB for one of them, Chromium keeps 6
 --gpu-disk-cache-size-kb=262144
-# Android lets no app make namespaces or seccomp filters of its own, which Chromium's sandbox is made of
+# Only for a NixBox without namespaces: the session leaves these two out where Chrome's own sandbox works
 --no-sandbox
 --test-type

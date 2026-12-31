@@ -58,7 +58,7 @@ public class Box extends Service {
         try {
             String r = root(this); killAll();
             Swap.settle(new File(r)); if (update && new File(r, ".complete").exists()) replace(r); else if (!new File(r, ".complete").exists()) unpack(r);
-            dns(r); say("Starting Linux");
+            dns(r); zone(r); registerReceiver(new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, android.content.Intent i) { zone(r); } }, new android.content.IntentFilter(android.content.Intent.ACTION_TIMEZONE_CHANGED)); say("Starting Linux");
             for (String d : new String[] { "run/nixbox", "var/log/nixbox" }) new File(r, d).mkdirs();
             for (String f : new String[] { "speaker", "mic-wanted", "phone-wanted" }) { File p = new File(r + "/run/nixbox/" + f); if (!p.exists()) Os.mkfifo(p.getPath(), 0600); }
             for (String f : new String[] { "video0", "video1" }) new File(r + "/dev/" + f).createNewFile();
@@ -123,6 +123,14 @@ public class Box extends Service {
     /** Android's OpenGL for Linux, on phones whose GPU Linux cannot drive itself. */
     private void virgl(String r) { new Thread(() -> { try { for (int i = 0; i < 5; i++) { File s = new File(r + "/run/nixbox/gpu"); s.delete(); Process p = new ProcessBuilder(lib("virgl"), s.getPath()).redirectErrorStream(true).start();
         try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()))) { for (String l; (l = in.readLine()) != null;) Log.i(TAG, "gpu: " + l); } Log.w(TAG, "the GPU program ended with " + p.waitFor()); SystemClock.sleep(1000); } } catch (IOException | InterruptedException e) { Log.w(TAG, "gpu", e); } }, "gpu").start(); }
+    /** Linux is in the phone's time zone, until someone chooses another one in Linux: the last one from here is remembered. Without it all is UTC, web sites see that, and some do not trust it. */
+    private void zone(String r) {
+        try {
+            String now = "../usr/share/zoneinfo/" + java.util.TimeZone.getDefault().getID(); Path link = Paths.get(r, "etc/localtime"), last = getFilesDir().toPath().resolve("zone"); if (!Files.exists(Paths.get(r, "etc", now))) return;
+            if (Files.exists(link, LinkOption.NOFOLLOW_LINKS)) { String is = Files.isSymbolicLink(link) ? Files.readSymbolicLink(link).toString() : ""; if (!is.equals(now) && !(Files.exists(last) && is.equals(new String(Files.readAllBytes(last))))) return; Files.delete(link); }
+            Files.createSymbolicLink(link, Paths.get(now)); Files.write(last, now.getBytes());
+        } catch (IOException e) { Log.w(TAG, "zone", e); }
+    }
     private void dns(String r) {
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
         cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() { @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) {

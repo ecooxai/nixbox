@@ -24,7 +24,7 @@ long sysv(int nr, const long *a) {
     case __NR_shmget: {
         u32 key = a[0]; char t[24];
         if (key) {      // the file of a key contains the id
-            name(q, "k", key); r = SC(__NR_openat, AT_FDCWD, q, O_RDONLY | O_CLOEXEC);
+            name(q, "k", key | (u64)ns_ipc() << 32); r = SC(__NR_openat, AT_FDCWD, q, O_RDONLY | O_CLOEXEC);
             if (r >= 0) { long n = SC(__NR_read, r, t, 20); SC(__NR_close, r); if (n > 0) { t[n] = 0; const char *z = t; long id = getnum(&z); name(p, "", id);
                 if (!SC(__NR_newfstatat, AT_FDCWD, p, &st, 0)) { if ((a[2] & IPC_CREAT) && (a[2] & IPC_EXCL)) return -EEXIST; return a[1] > st.st_size ? -EINVAL : id; } } }
             if (!(a[2] & IPC_CREAT)) return -ENOENT;

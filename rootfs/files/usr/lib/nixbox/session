@@ -4,7 +4,7 @@
 # Where Mesa counts the GPU time of all programs
 rm -f /dev/shm/nixbox-gpu; [ "$NIXBOX_GPU" != kgsl ] || { head -c 4096 /dev/zero > /dev/shm/nixbox-gpu; chmod 666 /dev/shm/nixbox-gpu; }
 # Chromium's switches for this GPU, unless the user has made the file their own
-f=.config/chromium-flags.conf; if [ ! -e $f ] || head -1 $f | grep -qE "^# (NixBox writes this file|Chromium on the phone's GPU)"; then mkdir -p .config; cat /usr/lib/nixbox/chromium/${NIXBOX_GPU:-kgsl} > $f; fi
+f=.config/chromium-flags.conf; if [ ! -e $f ] || head -1 $f | grep -qE "^# (NixBox writes this file|Chromium on the phone's GPU)"; then mkdir -p .config; if [ -e /proc/self/ns/user ]; then n='sandbox$|^--test-type$'; else n='^$'; fi; grep -vE -- "$n" /usr/lib/nixbox/chromium/${NIXBOX_GPU:-kgsl} > $f; fi
 # What opens 2 s after the desktop: a script of the user, made once by this edition; the one of before 0.2.7 opened Chromium, which is no longer there. Aurora gives its scale to the user's systemd, and it is taken
 # from there, so that these programs are as large as those opened from the desktop
 A=.config/nixbox/autostart; [ "$(grep -v '^#' $A 2>/dev/null)" != 'chromium --start-maximized &' ] || [ -e ~/.local/pkg/usr/bin/chromium ] || cp /usr/lib/nixbox/autostart $A 2>/dev/null; [ -e $A ] || { mkdir -p .config/nixbox; cp /usr/lib/nixbox/autostart $A 2>/dev/null; }

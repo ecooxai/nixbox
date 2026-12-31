@@ -72,7 +72,7 @@ static void map_elf(const char *host, struct image *im) {
     im->base = bias; im->entry = bias + h.e_entry; im->phnum = h.e_phnum;
 }
 
-// NIXBOX=<9 digits>:x7:<appuid>:<filtered>:<debug>:<signal mask, high and low half>:<root>\n<guest exe>\n<host exe>\n<real root>
+// NIXBOX=<9 digits>:x8:<appuid>:<filtered>:<debug>:<signal mask, high and low half>:<descriptor of its filters, or 0>:<root>\n<guest exe>\n<host exe>\n<real root>
 void write_ids(void) {
     char *p = S.envids; if (!p) return;
     for (int i = 0; i < IDS; i++) { u32 v = S.id[i]; for (int k = 9; k--;) { p[k] = '0' + v % 10; v /= 10; } p += 10; }
@@ -98,7 +98,7 @@ __attribute__((noreturn)) void start(u64 *sp) {
         for (int i = 1; i < 32; i++) { u64 k[4] = { 0 }; if (i != 9 && i != 19) SC(__NR_rt_sigaction, i, k, 0, 8); }
         if (argc < 5) die("usage: nixbox ROOT UID DIR PROGRAM [ARG...]", argc);
         S.rootlen = put(S.root, argv[1]) - S.root;
-        const char *u = argv[2]; u32 id = getnum(&u); for (int i = 0; i < IDS; i++) S.id[i] = id; S.id[CG] = 0;
+        const char *u = argv[2]; u32 id = getnum(&u); for (int i = 0; i < IDS; i++) S.id[i] = id; S.id[CG] = S.id[UNS] = 0;
         for (char **x = envp; *x; x++) if (after(*x, "NIXBOX_DEBUG=")) S.debug = 1;
         find_real_root();
         char b[PATHLEN]; int d = AT_FDCWD; long r = SC(__NR_chdir, host_path(b, &d, argv[3])); if (r) die("cannot enter directory", r);
@@ -108,16 +108,16 @@ __attribute__((noreturn)) void start(u64 *sp) {
     }
     const char *p = mine + 7; S.envids = (char *)p;
     for (int i = 0; i < IDS; i++) { S.id[i] = getnum(&p); p++; }
-    S.appuid = getnum(&p); p++; int filtered = getnum(&p); p++; S.debug = getnum(&p); p++; u64 mask = getnum(&p) << 32; p++; mask |= getnum(&p); p++;
+    S.appuid = getnum(&p); p++; int filtered = getnum(&p); p++; S.debug = getnum(&p); p++; u64 mask = getnum(&p) << 32; p++; mask |= getnum(&p); p++; int bag = getnum(&p) - 1; p++;
     char host[PATHLEN]; char *d = S.root; while (*p != '\n') *d++ = *p++; *d = 0; S.rootlen = d - S.root; p++;
     d = S.exe; while (*p != '\n') *d++ = *p++; *d = 0; p++; d = host; while (*p != '\n') *d++ = *p++; *d = 0; p++;
     S.reallen = put(S.real, p) - S.real;
     for (int i = 0; aux[i].k; i++) if (aux[i].k == AT_EXECFN) put(S.loader, (char *)aux[i].v);     // the path that do_exec gave
     install_handler();
-    if (!filtered) install_filter();
+    if (!filtered) install_filter(); guest_unpack(bag);
 
     struct image prog, ld; map_elf(host, &prog); u64 entry = prog.entry; ld.base = 0;
-    if (prog.interp[0]) { char b[PATHLEN]; int dfd = AT_FDCWD; map_elf(host_path(b, &dfd, prog.interp), &ld); entry = ld.entry; }
+    if (prog.interp[0]) { char b[PATHLEN]; int dfd = AT_FDCWD; char c[PATHLEN]; map_elf(host_path(b, &dfd, ns_mounts() && ns_path(c, AT_FDCWD, prog.interp, 1) >= 0 ? c : prog.interp), &ld); entry = ld.entry; }
     const char *name = S.exe; for (const char *q = S.exe; *q; q++) if (*q == '/') name = q + 1;
     SC(__NR_prctl, PR_SET_NAME, name);
 
